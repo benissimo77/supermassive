@@ -923,6 +923,16 @@ export default class Quiz extends Game {
 					score: 0 // Initialized, will be calculated later
 				};
 				this.room.emitToHosts('server:questionanswered', { sessionID: player.sessionID, response: { ...response, answer: cleanAnswer } });
+
+				// Solo mode has exactly one player and nobody else to wait for, so the
+				// COLLECT_ANSWERS -> next-state transition has an immediate, deterministic
+				// outcome the moment they answer - advance automatically instead of requiring
+				// an explicit NEXT press for a transition that was never really in question.
+				// Goes to SHOW_ANSWER or straight to NEXT_QUESTION depending on the round's own
+				// showAnswer setting, same as a real host pressing ArrowRight would.
+				if (this.room.host?.isSolo) {
+					this.stateMachine.nextState();
+				}
 			}
 			console.log('quiz.responseHandler:', this.question);
 		}

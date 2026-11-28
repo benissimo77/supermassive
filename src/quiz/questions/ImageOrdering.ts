@@ -114,7 +114,7 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
         const totalHeight = (rows * BUTTONHEIGHT) + ((rows - 1) * BUTTONPADDING);
 
         // Scale container to fit available height gracefully
-        const availableHeight = this.scene.getY(1080) - this.answerContainer.y - BUTTONPADDING;
+        const availableHeight = this.scene.getY(answerHeight) - BUTTONPADDING;
         if (availableHeight > 0) {
             const fitScale = availableHeight / totalHeight;
             this.answerContainer.setScale(fitScale);

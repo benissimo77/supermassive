@@ -57,7 +57,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
     try {
-        const { name, seriesName, description, startDate, endDate, defaultTime, timezone } = req.body;
+        const { name, seriesName, description, startDate, endDate, defaultTime, timezone, slug } = req.body;
         const ownerID = req.user?._id;
 
         if (!name) {
@@ -73,7 +73,8 @@ router.post('/', async (req, res) => {
             endDate,
             defaultTime,
             timezone,
-            isPublic: false
+            isPublic: false,
+            slug: slug || null
         });
 
         await season.save();
@@ -127,7 +128,7 @@ router.post('/:id', async (req, res) => {
             return res.status(403).json({ success: false, message: 'You do not have permission to edit this season' });
         }
 
-        const allowed = ['name', 'description', 'startDate', 'endDate', 'defaultTime', 'timezone', 'isPublic', 'episodes'];
+        const allowed = ['name', 'description', 'startDate', 'endDate', 'defaultTime', 'timezone', 'isPublic', 'episodes', 'slug'];
         const updates = {};
         for (const key of allowed) {
             if (req.body[key] !== undefined) {

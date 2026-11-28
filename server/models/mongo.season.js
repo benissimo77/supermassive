@@ -8,6 +8,13 @@ const seasonSchema = new mongoose.Schema({
 
     // Status
     isPublic: { type: Boolean, default: false },
+    // A stable, machine-readable identifier a feature can query by - deliberately generic
+    // (this model has no concept of "daily quiz" or any other specific product idea baked
+    // into it). Not unique on its own: a recurring feature typically has several Season
+    // documents sharing the same slug over time (e.g. one per semester), distinguished by
+    // startDate/endDate - see server/utils/dailySeason.js for the one current consumer.
+    // Most seasons (regular per-host ones) have no slug at all.
+    slug: { type: String, index: true, default: null },
     startDate: { type: Date },
     endDate: { type: Date },
     defaultTime: { type: String, default: '18:00' }, // "HH:MM" fallback air time for episodes that don't override it

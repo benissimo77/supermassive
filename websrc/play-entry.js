@@ -23,10 +23,12 @@ function updateButtonState() {
     if (!form || !submitBtn) return;
 
     const name = form.name.value.trim();
-    const room = form.room.value.trim();
+    // Room field is optional - absent entirely on the daily-quiz entry variant, which has no
+    // room to pick yet (one only gets created when the player actually starts playing).
+    const room = form.room ? form.room.value.trim() : null;
     const avatar = form.avatar.value;
 
-    const isValid = name !== "" && room !== "" && avatar !== "";
+    const isValid = name !== "" && avatar !== "" && room !== "";
     submitBtn.style.opacity = isValid ? "1" : "0.5";
 }
 
@@ -46,7 +48,9 @@ function addAvatar(element) {
 async function checkForm(event) {
     const form = document.getElementById('gameform');
     const name = form.name.value.trim();
-    const room = form.room.value.trim();
+    // Room field is optional - see updateButtonState()'s comment.
+    const hasRoomField = !!form.room;
+    const room = hasRoomField ? form.room.value.trim() : null;
     const avatar = form.avatar.value;
     const errorEl = document.getElementById('form-error');
 
@@ -55,11 +59,11 @@ async function checkForm(event) {
         errorEl.textContent = '';
     }
 
-    if (name === "" || room === "" || avatar === "") {
+    if (name === "" || (hasRoomField && room === "") || avatar === "") {
         event.preventDefault();
         if (errorEl) {
             errorEl.style.display = 'block';
-            if (room === "") errorEl.textContent = "Please enter a room code";
+            if (hasRoomField && room === "") errorEl.textContent = "Please enter a room code";
             else if (name === "") errorEl.textContent = "Please enter your team name";
             else if (avatar === "") errorEl.textContent = "Please choose an avatar";
         }
@@ -67,8 +71,10 @@ async function checkForm(event) {
     }
 
     // Save to localStorage for quick return
-    localStorage.setItem('sm_last_room', room);
-    localStorage.setItem('sm_last_room_time', Date.now().toString());
+    if (hasRoomField) {
+        localStorage.setItem('sm_last_room', room);
+        localStorage.setItem('sm_last_room_time', Date.now().toString());
+    }
     localStorage.setItem('sm_last_name', name);
     localStorage.setItem('sm_last_avatar', avatar);
 
@@ -81,7 +87,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (form) {
         form.addEventListener('submit', checkForm);
         form.name.addEventListener('input', updateButtonState);
-        form.room.addEventListener('input', updateButtonState);
+        if (form.room) {
+            form.room.addEventListener('input', updateButtonState);
+        }
     }
 
     // Check if ROOMID is set in URL

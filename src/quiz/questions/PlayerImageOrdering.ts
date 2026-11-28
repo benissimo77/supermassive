@@ -96,8 +96,12 @@ export default class PlayerImageOrderingQuestion extends PlayerBaseQuestion {
             this.answerContainer.add(labelText);
         });
 
+        // Submit button lives inside answerContainer (ground rule 3: constant-physical-size
+        // elements are counter-scaled children of answerContainer, never escaped to the outer
+        // container), so it stays correctly positioned and sized regardless of answerSlotTop or
+        // the content-fit scale applied below.
         this.submitButton = new NineSliceButton(this.scene, 'Submit');
-        this.add(this.submitButton);
+        this.answerContainer.add(this.submitButton);
         this.submitButton.setVisible(false);
 
         if (this.questionData.mode === 'ask') {
@@ -108,22 +112,6 @@ export default class PlayerImageOrderingQuestion extends PlayerBaseQuestion {
     protected showAnswerContent(answerHeight: number): void {
         const physicalScale = this.scene.getPhysicalScale();
         const N = this.items.length;
-
-        // --- Submit button: fixed physical size, pinned to the bottom-right corner - persistent
-        // chrome, not part of the scaled content block below (same pattern as PlayerOrdering).
-        // Floored to a logical-unit minimum so it doesn't shrink to a disproportionately tiny
-        // fraction of the canvas on a wide window (e.g. a laptop as a solo/player screen) -
-        // physicalScale alone targets a constant CSS-px size regardless of canvas width, which
-        // looks right on a phone but too small on a wide one.
-        const submitW = Math.max(this.SUBMIT_WIDTH_PX * physicalScale, 200);
-        const submitH = Math.max(this.SUBMIT_HEIGHT_PX * physicalScale, 55);
-        const submitMargin = Math.max(this.SUBMIT_MARGIN_PX * physicalScale, 16);
-        this.submitButton.setButtonSize(submitW, submitH);
-        this.submitButton.adjustTextSize(submitH);
-        this.submitButton.setPosition(
-            1920 - (submitW / 2 + submitMargin),
-            this.scene.getY(answerHeight) - (submitH / 2 + submitMargin)
-        );
 
         // --- Items + dropzones: assembled at a nicely-proportioned reference size - portrait
         // stacks items/dropzones as two side-by-side columns, landscape lays them out as two
@@ -147,6 +135,26 @@ export default class PlayerImageOrderingQuestion extends PlayerBaseQuestion {
         const fitScale = Math.min(availableWidth / contentWidth, availableHeight / contentHeight);
 
         this.answerContainer.setScale(fitScale);
+
+        // --- Submit button: fixed physical size, pinned to the bottom-right corner of the slot -
+        // persistent chrome, not part of the scaled content block above. Counter-scaled against
+        // the fitScale just applied (ground rule 3) so it stays a constant physical size and
+        // correctly positioned regardless of how much the content block above had to shrink/grow
+        // to fit. Floored to a logical-unit minimum so it doesn't shrink to a disproportionately
+        // tiny fraction of the canvas on a wide window (e.g. a laptop as a solo/player screen) -
+        // physicalScale alone targets a constant CSS-px size regardless of canvas width, which
+        // looks right on a phone but too small on a wide one.
+        const submitW = Math.max(this.SUBMIT_WIDTH_PX * physicalScale, 200);
+        const submitH = Math.max(this.SUBMIT_HEIGHT_PX * physicalScale, 55);
+        const submitMargin = Math.max(this.SUBMIT_MARGIN_PX * physicalScale, 16);
+        const invScale = 1 / this.answerContainer.scale;
+        this.submitButton.setButtonSize(submitW, submitH);
+        this.submitButton.adjustTextSize(submitH);
+        this.submitButton.setScale(invScale);
+        this.submitButton.setPosition(
+            (960 - submitMargin - submitW / 2) * invScale,
+            (this.scene.getY(answerHeight) / 2 - submitMargin - submitH / 2) * invScale
+        );
 
         const dropzoneLabelFontSize = Math.max(20, itemSize * 0.15);
 
@@ -283,7 +291,7 @@ export default class PlayerImageOrderingQuestion extends PlayerBaseQuestion {
         }
 
         this.submitButton.setVisible(this.checkDropzonesFull());
-        this.bringToTop(this.submitButton);
+        this.answerContainer.bringToTop(this.submitButton);
     }
 
     private handleDrag(pointer: Phaser.Input.Pointer, gameObject: any, dragX: number, dragY: number): void {

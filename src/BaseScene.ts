@@ -639,6 +639,34 @@ export abstract class BaseScene extends Phaser.Scene {
         return clampedPx * this.getPhysicalScale();
     }
 
+    /**
+     * getContainerScreenRect
+     * Computes the actual on-screen CSS-px rectangle a local-space rect (centered on a
+     * container's own origin) currently occupies, accounting for that container's full world
+     * transform (nesting, position, scale) plus the camera's zoom and the canvas's own position
+     * on the page. For native DOM overlays (e.g. Number/Text's <input>/<button>, which bypass
+     * Phaser's scene graph entirely) that need to sit correctly within whatever slot they're
+     * actually given - a full player screen, a host-shared slot, or a solo delegate slot -
+     * instead of assuming they own the whole viewport. localWidth/localHeight are in the
+     * container's own local (pre-scale) units. Deliberately narrow (ground rule 4): only
+     * answers "where is this container right now, in CSS px" - not a general transform utility.
+     */
+    getContainerScreenRect(container: Phaser.GameObjects.Container, localWidth: number, localHeight: number): { left: number; top: number; width: number; height: number } {
+        const matrix = container.getWorldTransformMatrix();
+        const topLeft = matrix.transformPoint(-localWidth / 2, -localHeight / 2);
+        const bottomRight = matrix.transformPoint(localWidth / 2, localHeight / 2);
+
+        const zoom = this.cameras.main.zoom || 1;
+        const canvasRect = this.game.canvas.getBoundingClientRect();
+
+        return {
+            left: canvasRect.left + topLeft.x * zoom,
+            top: canvasRect.top + topLeft.y * zoom,
+            width: (bottomRight.x - topLeft.x) * zoom,
+            height: (bottomRight.y - topLeft.y) * zoom
+        };
+    }
+
 
 
     // Arms a listener that requests the wake lock on the player's next tap/click. The Wake Lock

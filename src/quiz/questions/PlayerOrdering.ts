@@ -99,9 +99,11 @@ export default class PlayerOrderingQuestion extends PlayerBaseQuestion {
             this.answerContainer.add(labelText);
         });
 
-        // Create submit button
+        // Create submit button - lives inside answerContainer (ground rule 3: constant-physical-
+        // size elements are counter-scaled children of answerContainer, never escaped to the
+        // outer container), so it stays correctly positioned regardless of answerSlotTop.
         this.submitButton = new NineSliceButton(this.scene, 'Submit');
-        this.add(this.submitButton);
+        this.answerContainer.add(this.submitButton);
         this.submitButton.setVisible(false);
 
         if (this.questionData.mode === 'ask') {
@@ -127,9 +129,16 @@ export default class PlayerOrderingQuestion extends PlayerBaseQuestion {
         const submitMargin = Math.max(this.SUBMIT_MARGIN_PX * physicalScale, 16);
         this.submitButton.setButtonSize(submitW, submitH);
         this.submitButton.adjustTextSize(submitH);
+
+        // Counter-scale against answerContainer's current scale (a no-op here since this file
+        // never scales its container, but keeps the pattern identical to PlayerImageOrdering/
+        // PlayerImageMatching, where it isn't) so the button stays a constant physical size and
+        // lands in the bottom-right corner of the slot regardless of answerContainer's scale.
+        const invScale = 1 / this.answerContainer.scale;
+        this.submitButton.setScale(invScale);
         this.submitButton.setPosition(
-            1920 - (submitW / 2 + submitMargin),
-            this.scene.getY(answerHeight) - (submitH / 2 + submitMargin)
+            (960 - submitMargin - submitW / 2) * invScale,
+            (this.scene.getY(answerHeight) / 2 - submitMargin - submitH / 2) * invScale
         );
 
         // --- Items + dropzones: fixed size (see ITEM_WIDTH's comment), no touch-target clamp or
@@ -302,7 +311,7 @@ export default class PlayerOrderingQuestion extends PlayerBaseQuestion {
         }
 
         this.submitButton.setVisible(this.checkDropzonesFull());
-        this.bringToTop(this.submitButton);
+        this.answerContainer.bringToTop(this.submitButton);
     }
 
     private handleDrag(pointer: Phaser.Input.Pointer, gameObject: any, dragX: number, dragY: number): void {

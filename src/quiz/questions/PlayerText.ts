@@ -39,19 +39,18 @@ export default class PlayerTextQuestion extends PlayerBaseQuestion {
         this.htmlInput.placeholder = 'Type your answer...';
         this.htmlInput.autocomplete = 'off';
         
-        // Let it size relatively using vw/vh so it looks okay on mobile/desktop without JS math
+        // Positioned (top/left/transform) from answerContainer's actual on-screen rect in
+        // showAnswerContent below (ground rule 4) - this bypasses Phaser's scene graph entirely
+        // (a raw DOM element, not even a Phaser DOMElement), so it needs its own CSS-px
+        // positioning logic rather than container math. Trade-off: on-screen mobile keyboards
+        // can still cover this while typing - accepted for now, revisit if it's a real problem.
         Object.assign(this.htmlInput.style, {
-            position: 'absolute',
-            left: '50%',
-            // Anchored to the bottom rather than a fixed top offset: this question type is
-            // composed inside the host's own screen in solo mode, sharing it with variable-
-            // height question text/image above, but the answer area is always the bottom-most
-            // section of the layout (see BaseQuestion.ts's calculateLayout()), so the bottom
-            // edge is a stable anchor regardless of what's above. Trade-off: on-screen mobile
-            // keyboards can cover this while typing - accepted for now, revisit if it's a
-            // real problem in practice.
-            bottom: 'calc(5% + 60px)', // tucked above the submit button
-            transform: 'translate(-50%, 0)',
+            position: 'fixed',
+            // border-box so the declared height/width above already include padding/border -
+            // without it, the real rendered box is 28px taller than showAnswerContent's math
+            // assumes (10px padding + 4px border on each side), which was squashing this into
+            // the submit button below it.
+            boxSizing: 'border-box',
             width: '80vw',
             maxWidth: '600px',
             height: '60px',
@@ -110,10 +109,8 @@ export default class PlayerTextQuestion extends PlayerBaseQuestion {
         this.htmlSubmitButton = document.createElement('button');
         this.htmlSubmitButton.innerText = 'SUBMIT';
         Object.assign(this.htmlSubmitButton.style, {
-            position: 'absolute',
-            left: '50%',
-            bottom: '5%', // closest to the bottom edge, input tucked above it
-            transform: 'translate(-50%, 0)',
+            position: 'fixed',
+            boxSizing: 'border-box', // see htmlInput's style comment above
             width: '200px',
             height: '45px',
             fontSize: '18px',
@@ -148,8 +145,32 @@ export default class PlayerTextQuestion extends PlayerBaseQuestion {
         if (document.activeElement === this.htmlInput) {
             return;
         }
-        
-        // We're letting the UI layer CSS natively manage the positions
+
+        // Position both elements from answerContainer's actual on-screen CSS-px rect (ground
+        // rule 4) rather than assuming they own the whole viewport - correct whether this is a
+        // full player screen, a host-shared slot, or a solo delegate slot. Anchored near the
+        // bottom of the SLOT (not the viewport), preserving the original "tucked above the
+        // keyboard" intent.
+        const rect = this.scene.getContainerScreenRect(this.answerContainer, 1920, this.scene.getY(answerHeight));
+        const centerX = rect.left + rect.width / 2;
+        const margin = 20;
+        const buttonHeight = 45;
+        const inputHeight = 60;
+        const gapBetweenInputAndButton = 20;
+
+        const buttonTop = rect.top + rect.height - margin - buttonHeight;
+        const inputTop = buttonTop - gapBetweenInputAndButton - inputHeight;
+
+        Object.assign(this.htmlInput.style, {
+            left: `${centerX}px`,
+            top: `${inputTop}px`,
+            transform: 'translate(-50%, 0)'
+        });
+        Object.assign(this.htmlSubmitButton.style, {
+            left: `${centerX}px`,
+            top: `${buttonTop}px`,
+            transform: 'translate(-50%, 0)'
+        });
     }
 
     protected makeInteractive(): void {

@@ -26,4 +26,8 @@ const gameSessionSchema = new mongoose.Schema({
     
 }, { timestamps: true });
 
+// Supports the Daily Quiz's "has this guest already completed today's episode" check and its
+// per-episode leaderboard query (server/utils/dailySeason.js) - both filter on exactly this triplet.
+gameSessionSchema.index({ seasonID: 1, gameID: 1, startTime: 1 });
+
 export default mongoose.model('GameSession', gameSessionSchema);

@@ -42,8 +42,13 @@ export default class PlayerDrawQuestion extends PlayerBaseQuestion {
 
         this.answerContainer.removeAll(true);
 
-        // Create a container for all drawing-related elements
-        // Note: looks like we move the origin back to top-left corner, why?
+        // Create a container for all drawing-related elements. X is shifted by -960 because the
+        // canvas/background are built top-left-anchored (0,0 at the top-left corner) while
+        // answerContainer's own origin is horizontally centered at the universal x=960 convention
+        // (ground rule 1) - this cancels that so local (0,0) here is the slot's true top-left. Y
+        // is corrected to the slot's actual top in showAnswerContent below, since answerContainer
+        // is vertically CENTER-anchored, not top-anchored, and the center shifts whenever
+        // answerHeight changes.
         this.drawingContainer = this.scene.add.container(-960, 0);
         this.answerContainer.add(this.drawingContainer);
 
@@ -74,6 +79,13 @@ export default class PlayerDrawQuestion extends PlayerBaseQuestion {
 
         console.log('PlayerDrawQuestion::showAnswerContent:', answerHeight, this.scene.getY(answerHeight), this.scene.isPortrait(), this.scene.cameras.main.zoom, window.devicePixelRatio, this.scene.scale.displayScale);
         this.scene.socket?.emit('consolelog', `PlayerDrawQuestion::showAnswerContent: answerHeight=${answerHeight}, isPortrait=${this.scene.isPortrait()} UIScaleFactor:${this.scene.getUIScaleFactor()} camera zoom: ${this.scene.cameras.main.zoom} devicePixelRatio: ${window.devicePixelRatio} displayScale: ${JSON.stringify(this.scene.scale.displayScale)}`);
+
+        // answerContainer is vertically CENTER-anchored (ground rule 1), but drawingContainer/
+        // controlsPanel assume a top-left-anchored canvas - shift both up by half the slot
+        // height, recomputed here since answerHeight can change (e.g. on resize).
+        const topY = -this.scene.getY(answerHeight) / 2;
+        this.drawingContainer.setPosition(-960, topY);
+        this.controlsPanel.setPosition(-960 + 4, topY + 4);
 
         // Position and scale submit button (EXACT copy from Number.ts)
         const scaleFactor = this.scene.getUIScaleFactor();

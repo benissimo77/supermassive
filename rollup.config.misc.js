@@ -235,7 +235,23 @@ export default [
             }
         ],
         plugins: [
-            terser(), 
+            terser(),
+            resolve()
+        ]
+    },
+
+    // Daily Quiz stats placeholder
+    {
+        input: "websrc/daily/daily-stats.js",
+        output: [
+            {
+                file: "public/modules/daily-stats.min.js",
+                format: "esm",
+                sourcemap: true,
+            }
+        ],
+        plugins: [
+            terser(),
             resolve()
         ]
     },

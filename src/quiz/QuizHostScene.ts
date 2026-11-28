@@ -279,21 +279,41 @@ export class QuizHostScene extends BaseScene {
 
         // Show the waiting-room HUD (title, player count, countdown, join/QR instructions) -
         // none of that makes sense in solo mode, where nobody else is going to join.
-        // Lives in topContainer, not UIContainer - clearUI() (called on every round transition)
-        // does a full removeAll(true) on UIContainer, which would destroy it the first time that ran.
-        if (!data.isSolo) {
+        if (data.isSolo) {
+            // Solo mode has no second human to drive the keyboard, so give the player an
+            // on-screen equivalent of a real host's ArrowRight keypress - createSimpleButton
+            // already does exactly that (see its pointerdown handler). Pinned to the top-right
+            // corner (not bottom-right) since it's persistent chrome for the whole solo session,
+            // and every question type's SUBMIT button also lands bottom-right (ground rule 3) -
+            // the top-right corner stays clear across every question type.
+            const nextButton = this.createSimpleButton(1800, this.getY(60), 'NEXT ▶');
+            this.topContainer.add(nextButton);
+
+            // LobbyHUD normally carries the only on-screen title - skip it here and the quiz
+            // title/description go missing entirely during this brief waiting phase. Lives in
+            // topContainer alongside the NEXT button for the same clearUI()-survives reason, and
+            // is hidden at the same moment lobbyHUD is (see showOpeningCredits()) since the real
+            // opening credits sequence takes over from here.
+            const titleConfig = Object.assign({}, this.labelConfig, {
+                fontSize: this.getY(80),
+                strokeThickness: 6,
+                wordWrap: { width: 1400, useAdvancedWrap: true }
+            });
+            const soloTitle = this.add.text(960, this.getY(180), data.title, titleConfig).setOrigin(0.5);
+            const descriptionConfig = Object.assign({}, this.labelConfig, {
+                fontSize: this.getY(40),
+                strokeThickness: 3,
+                wordWrap: { width: 1600, useAdvancedWrap: true }
+            });
+            const cleanDescription = (data.description || '').replace(/<\/?[^>]+(>|$)/g, "");
+            const soloDescription = this.add.text(960, this.getY(300), cleanDescription, descriptionConfig).setOrigin(0.5, 0);
+            this.UIContainer.add([soloTitle, soloDescription]);
+        } else {
             this.lobbyHUD = new LobbyHUD(this, 0, 0, data.title, this.roomID);
             this.topContainer.add(this.lobbyHUD);
             this.lobbyHUD.showInstructionPanel(this.instructionState);
             this.lobbyHUD.updatePlayerCount(this.getPlayerConfigsAsArray().filter(p => p.connected).length);
-        } else {
-            // Solo mode has no second human to drive the keyboard, so give the player an
-            // on-screen equivalent of a real host's ArrowRight keypress - createSimpleButton
-            // already does exactly that (see its pointerdown handler).
-            const nextButton = this.createSimpleButton(1800, this.getY(1020), 'NEXT ▶');
-            this.topContainer.add(nextButton);
         }
-
     }
 
 
@@ -505,6 +525,17 @@ export class QuizHostScene extends BaseScene {
         // Update scores
         this.registerSocketListener('server:updatescores', (data) => {
             this.quizMap.updatePosition(this.currentRoundNumber, this.currentQuestionNumber, 'UPDATE_SCORES');
+            if (this.isSolo) {
+                // Racetrack is a multiplayer comparison visual - nothing to compare against with
+                // one player, so skip it and ask the server to continue exactly as a manual NEXT
+                // press would (same pairing createSimpleButton's handler and the real keyboard
+                // handler both use). The server-side state machine itself is untouched - this is
+                // purely a client decision to not wait for a press that would always do the same
+                // deterministic thing.
+                this.socket.emit('host:keypress', { key: 'ArrowRight' });
+                this.flyQuestionOut('ArrowRight');
+                return;
+            }
             this.updateScores(data.scores);
         });
 
@@ -518,6 +549,13 @@ export class QuizHostScene extends BaseScene {
         // End quiz
         this.registerSocketListener('server:endquiz', (data) => {
             this.quizMap.updatePosition(this.currentRoundNumber, this.currentQuestionNumber, 'END_QUIZ');
+            if (this.isSolo) {
+                // Podium is a multiplayer ranking visual - skip it the same way as above, straight
+                // to the (also solo-simplified) closing credits.
+                this.socket.emit('host:keypress', { key: 'ArrowRight' });
+                this.flyQuestionOut('ArrowRight');
+                return;
+            }
             this.showFinalScores(data);
         });
         // Closing credits
@@ -1237,6 +1275,17 @@ export class QuizHostScene extends BaseScene {
     private showClosingCredits(data: any): void {
         console.log('QuizHostScene:: showClosingCredits');
 
+        // CLOSING_CREDITS is terminal (the state machine has nowhere further to go from here), so
+        // unlike UPDATE_SCORES/END_QUIZ above there's no "skip to the next state" option - solo
+        // still needs an end screen. But there's no podium/spotlights to fade (showFinalScores
+        // was skipped) and nothing elaborate to justify the multi-second fly-out/credit-roll
+        // sequence for a short, bite-size solo quiz - go straight to the minimal end screen.
+        if (this.isSolo) {
+            this.clearUI();
+            this.createEndCreditsUI(data);
+            return;
+        }
+
         // 1. Transition existing visual elements out
         // Fade out podiums and spotlights
         this.podiums.forEach(p => {
@@ -1337,8 +1386,9 @@ export class QuizHostScene extends BaseScene {
             ease: 'linear'
         });
 
-        // Add "Return to Dashboard" button
-        const returnText = this.add.text(20, this.getY(50), '← Return to Dashboard', {
+        // Add "Return to Dashboard" button - solo guests aren't authenticated and have no
+        // dashboard to return to, so send them back to the site root instead.
+        const returnText = this.add.text(20, this.getY(50), this.isSolo ? '← Done' : '← Return to Dashboard', {
             fontFamily: 'Arial',
             fontSize: '38px',
             color: '#ffffff'
@@ -1347,7 +1397,7 @@ export class QuizHostScene extends BaseScene {
             .setInteractive({ useHandCursor: true });
 
         returnText.on('pointerup', () => {
-            window.location.href = '/host/dashboard';
+            window.location.href = this.isSolo ? '/' : '/host/dashboard';
         });
         returnText.setAlpha(0);
         this.tweens.add({ targets: returnText, alpha: 1, duration: 1000, delay: 2000 });

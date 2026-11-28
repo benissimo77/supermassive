@@ -3,6 +3,7 @@ import express from 'express';
 const router = express.Router();
 
 import fetch from 'node-fetch';
+import { applyGuestIdentity, backfillSessionFromGuestCookies } from '../utils/guestIdentity.js';
 
 // Route for when user submits PLAY form
 router.post('/play', (req, res) => {
@@ -12,10 +13,11 @@ router.post('/play', (req, res) => {
 	// Just basic 'do they exist' on fields
 
 	// Assume validated - store their entered details in a cookie so no need to retrieve after
-	req.session.room = req.body.room.toUpperCase();
-	req.session.name = req.body.name;
-	req.session.avatar = req.body.avatar;
-	req.session.host = false;
+	applyGuestIdentity(req, res, {
+		room: req.body.room.toUpperCase(),
+		name: req.body.name,
+		avatar: req.body.avatar
+	});
 
 	// If we have a room then redirect according to the URL pattern
 	if (req.session.room) {
@@ -35,6 +37,7 @@ router.get('/play/:room', (req, res) => {
 	// In development, allow query params to skip the session check
 	const isDevOverride = process.env.NODE_ENV === 'development' && req.query.name && req.query.avatar;
 
+	backfillSessionFromGuestCookies(req);
 	if (req.params.room && req.params.room.length > 3 && (isDevOverride || (req.session.name && req.session.avatar))) {
 		// If we have a room then go to phaserplay.html
 		res.sendFile('phaserplay.html', { root: './public' });

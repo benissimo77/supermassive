@@ -103,7 +103,11 @@ const leaderboardController = {
                 { $sort: { createdAt: -1 } },
                 {
                     $group: {
-                        _id:            { $ifNull: ['$userID', '$displayName'] },
+                        // Group by userID if available, else by guestID, else by displayName -
+                        // matching getGlobalLeaderboard's grouping above. Without guestID here,
+                        // distinct anonymous players sharing a display name get merged into one
+                        // row, and a single guest's own history splits across a rename.
+                        _id:            { $ifNull: ['$userID', '$guestID', '$displayName'] },
                         totalScore:     { $sum: '$totalScore' },
                         totalQuestions: { $sum: '$totalQuestions' },
                         totalCorrect:   { $sum: '$totalCorrect' },

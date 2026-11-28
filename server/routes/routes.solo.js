@@ -9,16 +9,9 @@
 // serves - just reached unauthenticated (see socketserver.js identifyUser() for how this
 // referer path is granted normal host privileges).
 import express from 'express';
+import { generateNewRoomName } from '../utils/roomCode.js';
+import { applyGuestIdentity, backfillSessionFromGuestCookies } from '../utils/guestIdentity.js';
 const router = express.Router({ strict: true });
-
-const generateNewRoomName = () => {
-	const chars = 'BCDFGHJKLMNPQRSTVWXYZ';
-	let result = '';
-	for (let i = 0; i < 4; i++) {
-		result += chars.charAt(Math.floor(Math.random() * chars.length));
-	}
-	return result;
-}
 
 // Start a solo game (The Redirector) - generates a room and redirects to the solo
 // stage for that room. The player themselves still picks their own name/avatar via
@@ -48,6 +41,7 @@ router.get('/:game/start', (req, res) => {
 // (the same static file routes.host.js serves at /host/:room/:game, just without the
 // isAuth/checkHost/checkRoom gate that namespace applies to everything under it).
 router.get('/:room([A-Z]{4})/:game', (req, res) => {
+	backfillSessionFromGuestCookies(req);
 	if (req.session.name && req.session.avatar) {
 		res.sendFile(`${req.params.game}/index.html`, { root: './host' });
 	} else {
@@ -60,10 +54,11 @@ router.get('/:room([A-Z]{4})/:game', (req, res) => {
 // into standalone /play/:room, so the player lands on the real host view having
 // already joined, rather than on the real player page with no host view in sight.
 router.post('/:room([A-Z]{4})/:game', (req, res) => {
-	req.session.room = req.params.room.toUpperCase();
-	req.session.name = req.body.name;
-	req.session.avatar = req.body.avatar;
-	req.session.host = false;
+	applyGuestIdentity(req, res, {
+		room: req.params.room.toUpperCase(),
+		name: req.body.name,
+		avatar: req.body.avatar
+	});
 
 	req.session.save(() => {
 		res.redirect(req.originalUrl);

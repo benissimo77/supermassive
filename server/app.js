@@ -22,12 +22,14 @@ import loginRoutes from './routes/routes.auth.js';
 import devRoutes from './routes/routes.dev.js';
 import leagueRoutes from './routes/routes.league.js';
 import soloRoutes from './routes/routes.solo.js';
+import dailyRoutes from './routes/routes.daily.js';
 
 import apiQuiz from './api/api.quiz.js';
 import apiImage from './api/api.image.js';
 import apiLeague from './api/api.league.js';
 import apiLeaderboard from './api/api.leaderboard.js';
 import apiSeasons from './api/api.seasons.js';
+import apiDaily from './api/api.daily.js';
 import apiTelemetry from './api/api.telemetry.js';
 
 console.log('######  app.js is running  ######');
@@ -130,6 +132,7 @@ app.use('/host', hostRoutes);
 app.use('/admin', adminRoutes);
 app.use('/league', leagueRoutes);
 app.use('/solo', soloRoutes);
+app.use('/daily', dailyRoutes);
 // Dev routes: mount only in non-production (and can be disabled via ENABLE_DEV_ROUTES=false)
 if (!isProduction && process.env.ENABLE_DEV_ROUTES !== 'false') {
   app.use('/dev', devRoutes);
@@ -143,6 +146,7 @@ app.use('/api/image', apiImage);
 app.use('/api/league', apiLeague);
 app.use('/api/leaderboard', apiLeaderboard);
 app.use('/api/seasons', apiSeasons);
+app.use('/api/daily', apiDaily);
 app.use('/api/telemetry', apiTelemetry);
 
 export { app, sessionMiddleware, cookieParserMiddleware };

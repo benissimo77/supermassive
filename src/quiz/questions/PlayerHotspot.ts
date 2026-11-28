@@ -34,6 +34,15 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	private submitButton: NineSliceButton;
 	private hitZone: Phaser.GameObjects.Zone;
 
+	// viewportContainer (ground rule 3's documented exception): the image/crosshair/hitZone live
+	// here, not directly in answerContainer, because pan/zoom gesture handlers mutate this
+	// container's x/y/scale continuously as live interaction state - a counter-scaled submit
+	// button sitting alongside them would need re-deriving on every pointermove/wheel event,
+	// visually "swimming" during a fast pinch. Splitting them out means answerContainer itself
+	// never moves after initial positioning, so the submit button can be a plain (non-counter-
+	// scaled) child of answerContainer instead, same formula as every other question type.
+	private viewportContainer: Phaser.GameObjects.Container;
+
 	// Submit button: fixed physical size, pinned to the bottom-right corner - same treatment and
 	// same values as PlayerOrdering's submit button, so the one persistent "action" button players
 	// see across question types stays visually consistent. It isn't part of the content that
@@ -84,25 +93,32 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	protected async createAnswerUI(): Promise<void> {
 		console.log('PlayerHotspotQuestion::createAnswerUI:', this.questionData.type, this.questionData.mode);
 
+		// viewportContainer holds everything that pans/zooms together (see field comment) -
+		// it sits at local (0,0) inside answerContainer, which itself never moves.
+		this.viewportContainer = this.scene.add.container(0, 0);
+		this.answerContainer.add(this.viewportContainer);
+
 		// Placeholder size - resized to match the image's actual display bounds in
-		// showAnswerContent() below. Parented to answerContainer (not the whole-canvas zone
+		// showAnswerContent() below. Parented to viewportContainer (not the whole-canvas zone
 		// this used to be) so it only ever covers the image itself, not anything else on
-		// screen sharing this container's space (e.g. the submit button, or in solo mode the
+		// screen sharing answerContainer's space (e.g. the submit button, or in solo mode the
 		// advance button living entirely outside this question) - and so it automatically
 		// pans/zooms together with the image, since both are children of the same container.
 		this.hitZone = this.scene.add.zone(0, 0, 1, 1);
-		this.answerContainer.add(this.hitZone);
+		this.viewportContainer.add(this.hitZone);
 
 		if (!this.questionData.image) {
 			console.warn('PlayerHotspotQuestion::createAnswerUI: No image provided in question data');
 			return;
 		}
 
+		// Submit button lives inside answerContainer (ground rule 3) - plain, not counter-scaled,
+		// since answerContainer itself never moves/scales here (that's viewportContainer's job).
 		this.submitButton = new NineSliceButton(this.scene, 'SUBMIT');
-		this.add(this.submitButton);
+		this.answerContainer.add(this.submitButton);
 
 		this.answerImage = await this.createQuestionImage(this.questionData.image);
-		this.answerContainer.add(this.answerImage);
+		this.viewportContainer.add(this.answerImage);
 
 		console.log('PlayerHotspotQuestion::createAnswerUI: Created answerImage, crosshair, submitButton');
 
@@ -127,9 +143,11 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 		const submitMargin = Math.max(this.SUBMIT_MARGIN_PX * physicalScale, 16);
 		this.submitButton.setButtonSize(submitW, submitH);
 		this.submitButton.adjustTextSize(submitH);
+		// Plain center-relative position (ground rule 1/3) - answerContainer never scales here
+		// (that's viewportContainer's job), so no counter-scale term is needed.
 		this.submitButton.setPosition(
-			1920 - (submitW / 2 + submitMargin),
-			this.scene.getY(answerHeight) - (submitH / 2 + submitMargin)
+			960 - (submitW / 2 + submitMargin),
+			this.scene.getY(answerHeight) / 2 - (submitH / 2 + submitMargin)
 		);
 
 		answerHeight -= this.scene.getY(60);
@@ -152,11 +170,13 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 			this.hitZone.setInteractive();
 		}
 
-		// RESET zoom/pan to default - also reset the actual container scale to match, otherwise
-		// a resize while zoomed in would re-center the position (via PlayerBaseQuestion) but leave
-		// the real zoom level stuck, out of sync with this tracking variable.
+		// RESET zoom/pan to default - resetting both position and scale together (rather than
+		// just scale, as before the viewportContainer split) fixes a latent bug where a resize
+		// while panned-and-zoomed would reset the zoom level but leave the pan position stuck.
 		this.currentScale = 1;
-		this.answerContainer.setScale(1);
+		this.currentTransform = { x: 0, y: 0, scale: 1 };
+		this.viewportContainer.setPosition(0, 0);
+		this.viewportContainer.setScale(1);
 
 		// Position crosshair (if visible, convert normalized → screen coords)
 		if (this.crosshairPos) {
@@ -239,8 +259,8 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 			const p1 = activePointers[0];
 
 			// Divide the screen movement by the camera zoom to get the true world movement
-			this.answerContainer.x = this.currentTransform.x + ((p1.x - p1.downX) / cameraZoom);
-			this.answerContainer.y = this.currentTransform.y + ((p1.y - p1.downY) / cameraZoom);
+			this.viewportContainer.x = this.currentTransform.x + ((p1.x - p1.downX) / cameraZoom);
+			this.viewportContainer.y = this.currentTransform.y + ((p1.y - p1.downY) / cameraZoom);
 
 		} else if (activePointers.length >= 2) {
 			// 2. PAN + ZOOM (Two Fingers)
@@ -261,7 +281,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 				newScale *= (currentDist / startDist);
 				newScale = Phaser.Math.Clamp(newScale, this.minScale, this.maxScale);
 			}
-			this.answerContainer.setScale(newScale);
+			this.viewportContainer.setScale(newScale);
 
 			// -- THE WORLD VECTOR MATH --
 
@@ -286,8 +306,8 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 			const panY = worldCurrentMid.y - worldStartMid.y;
 
 			// F. Final Position = Start State + Finger Drag - Visual Scale Slide
-			this.answerContainer.x = this.currentTransform.x + panX - slideX;
-			this.answerContainer.y = this.currentTransform.y + panY - slideY;
+			this.viewportContainer.x = this.currentTransform.x + panX - slideX;
+			this.viewportContainer.y = this.currentTransform.y + panY - slideY;
 		}
 	}
 
@@ -320,11 +340,11 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	}
 
 	private resetDrag(): void {
-		const matrix = this.answerContainer.getWorldTransformMatrix();
+		const matrix = this.viewportContainer.getWorldTransformMatrix();
 		this.currentTransform = {
-			x: this.answerContainer.x,
-			y: this.answerContainer.y,
-			scale: this.answerContainer.scale,
+			x: this.viewportContainer.x,
+			y: this.viewportContainer.y,
+			scale: this.viewportContainer.scale,
 			worldOriginX: matrix.tx, // Snapshot the absolute world center
 			worldOriginY: matrix.ty
 		} as any; // Cast as any just in case you don't want to update your Transform type definition at the top
@@ -345,7 +365,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 		const zoomDelta = deltaX > 0 ? 0.9 : 1.1;
 		this.currentScale *= zoomDelta;
 		this.currentScale = Phaser.Math.Clamp(this.currentScale, 0.5, 3);
-		this.answerContainer.setScale(this.currentScale);
+		this.viewportContainer.setScale(this.currentScale);
 
 		console.log('PlayerHotspotQuestion::handleMouseWheel: Zoom =', deltaX, this.currentScale);
 	}
@@ -384,7 +404,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 		const imageY = (normalizedY * image.height * image.scaleY / 1000) - (imageHeight / 2);
 
 		crosshair.setPosition(imageX, imageY);
-		this.answerContainer.add(crosshair);
+		this.viewportContainer.add(crosshair);
 
 		console.log('Crosshair added:', { imageX, imageY, imageWidth, imageHeight });
 		return crosshair;
@@ -403,7 +423,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	}
 
 	private screenToNormalized(screenX: number, screenY: number): Coordinate {
-		const matrix = this.answerContainer.getWorldTransformMatrix();
+		const matrix = this.viewportContainer.getWorldTransformMatrix();
 		const worldPointer = this.scene.cameras.main.getWorldPoint(screenX, screenY);
 		const localPointer = matrix.applyInverse(worldPointer.x, worldPointer.y);
 		const pointerX = localPointer.x + (this.answerImage.width * this.answerImage.scaleX) / 2;

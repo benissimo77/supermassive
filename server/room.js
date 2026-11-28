@@ -337,7 +337,12 @@ class Room {
 			if (this.game) {
 				console.log('Sending server:loadgame to player:', this.game.name);
 				socket.emit('server:loadgame', this.game.name);
-				this.game.onPlayerReconnect(player, socket);
+				// Games that can describe their state (getPlayerSync) get a full resync; others keep their own handler
+				if (typeof this.game.getPlayerSync === 'function') {
+					socket.emit('server:sync', this.getPlayerSyncData(player));
+				} else {
+					this.game.onPlayerReconnect(player, socket);
+				}
 			}
 			// if we have no game then the player will remain in the lobby
 
@@ -372,6 +377,22 @@ class Room {
 			consoleLogLimiter.reset(socket.id);
 			this.removePlayer(socket.id);
 		})
+		// client:sync
+		// A client asking "what should my screen show right now?" - sent after a reconnect (and when the
+		// page becomes visible again). Answered through the ack so the client knows if it got through.
+		// Hosts/admins get the host view, everyone else the player view (see getHostSyncData/getPlayerSyncData).
+		socket.on('client:sync', (data, callback) => {
+			if (typeof callback !== 'function') return;
+			const isHostSocket = this.hosts.some(h => h.socketID === socket.id) || this.admins.some(a => a.socketID === socket.id);
+			const reply = isHostSocket ? this.getHostSyncData() : this.getPlayerSyncData(this.getPlayerBySocketID(socket.id));
+			// Acks don't pass through onAnyOutgoing - journal the reply explicitly so the timeline shows the repair
+			this.logEvent('out', 'client:sync:reply', journalSessionID, reply, socket, {
+				screen: reply.screen?.key ?? null,
+				answered: Array.isArray(reply.answered) ? reply.answered.length : reply.answered
+			});
+			callback(reply);
+		});
+
 		// client:journal
 		// The client's own record of page/network/socket lifecycle (visibility, freeze/resume, online/offline,
 		// disconnect reasons as the client saw them, main-thread stalls, wake lock) - see src/utils/connectionJournal.ts.
@@ -467,7 +488,19 @@ class Room {
 
 			let initData = {};
 
-			if (gameType && gameType !== 'lobby' && gameType !== 'dashboard') {
+			// Host page refreshed (or a second host screen opened) while this game is running: keep the
+			// running game - creating a new one here would wipe every answer and score so far and restart
+			// the quiz from the lobby. The host then redraws itself from the server:sync sent below.
+			const canResume = this.game && this.game.started && this.game.name === gameType &&
+				(typeof this.game.isSameGame !== 'function' || this.game.isSameGame({ quizID }));
+
+			if (canResume) {
+				console.log(`ROOM.js:: host:ready - resuming running game '${gameType}' in room ${this.id}`);
+				initData = {
+					resumed: true,
+					...(typeof this.game.getInitData === 'function' ? this.game.getInitData() : {})
+				};
+			} else if (gameType && gameType !== 'lobby' && gameType !== 'dashboard') {
 				// Secure auto-initialization of game state on the server at start-up!
 				try {
 					console.log(`ROOM.js:: Auto-bootstrapping game '${gameType}' directly during ready handshake...`);
@@ -500,6 +533,12 @@ class Room {
 
 			console.log('host:ready:: sending connected players:', this.getConnectedPlayers());
 			socket.emit('server:players', this.getConnectedPlayers());
+
+			// Full snapshot (current screen, who answered, who is disconnected) - only meaningful once a game
+			// has started, but harmless before (the host ignores a sync with no screen)
+			if (this.game && typeof this.game.getHostSync === 'function') {
+				socket.emit('server:sync', this.getHostSyncData());
+			}
 		});
 
 		// requeststart
@@ -589,6 +628,26 @@ class Room {
 			this.emitToHosts(data.event, data.payload)
 			this.emitToAllPlayers(data.event, data.payload);
 		})
+	}
+
+	// getHostSyncData / getPlayerSyncData
+	// The single snapshot a client rebuilds its screen from (server:sync / client:sync ack). Room adds the
+	// part it owns (players and whether they're connected); the game adds its own (current screen, who has
+	// answered) via getHostSync()/getPlayerSync() - games without those just get the room part.
+	getHostSyncData() {
+		return {
+			role: 'host',
+			gameName: this.game?.name ?? null,
+			players: this.players,
+			...(typeof this.game?.getHostSync === 'function' ? this.game.getHostSync() : {})
+		};
+	}
+	getPlayerSyncData(player) {
+		return {
+			role: 'player',
+			gameName: this.game?.name ?? null,
+			...(typeof this.game?.getPlayerSync === 'function' ? this.game.getPlayerSync(player) : {})
+		};
 	}
 
 	registerClientResponseHandler(handler) {
@@ -823,6 +882,12 @@ class Room {
 			}
 		};
 		
+		// A disconnected host is removed from this.hosts, so with no host at all the event goes nowhere -
+		// journal that too (it's exactly the "host missed it" case the host resync has to repair)
+		if (this.hosts.length === 0) {
+			this.logEvent('drop', event, null, data, null, { noHost: true });
+		}
+
 		// Emit to all hosts
 		this.hosts.forEach(host => {
 			const hostSocket = this.getSocket(host.socketID);

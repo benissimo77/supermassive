@@ -113,7 +113,9 @@ export class LobbyPlayScene extends BaseScene {
 			this.socket.emit('player:ready', { socketID: this.socket.id });
 		};
 
-		this.socket.on('connect', sendReady);
+		// registerSocketListener (not socket.on) so it is removed when this scene shuts down - otherwise it
+		// keeps firing on every reconnect after the game scene has taken over, doubling every player:ready
+		this.registerSocketListener('connect', sendReady);
 		sendReady();
 
 		// Setup socket listeners

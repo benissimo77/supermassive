@@ -32,6 +32,8 @@ export class QuizPlayScene extends BaseScene {
 
     // Stored handler references so sceneShutdown() can remove them cleanly.
     private onConnectSendReady: () => void;
+    // Which server screen we are showing (see applySync) - null until the first screen arrives
+    private lastScreenKey: string | null = null;
 
     // Shared UI elements
     private waitingPanel: Phaser.GameObjects.Container;
@@ -142,6 +144,18 @@ export class QuizPlayScene extends BaseScene {
 
     private setupSocketListeners(): void {
 
+        // Full state snapshot - sent by the server after every player:ready (page load AND reconnect)
+        this.registerSocketListener('server:sync', (sync) => this.applySync(sync));
+
+        // Track which server screen we are showing (server stamps screenKey into every screen event)
+        const trackScreen = (event: string, data: any) => {
+            if (data && typeof data === 'object' && data.screenKey) {
+                this.lastScreenKey = data.screenKey;
+            }
+        };
+        this.socket.onAny(trackScreen);
+        this.events.once('shutdown', () => this.socket.offAny(trackScreen));
+
         // Listen for intro quiz message
         this.socket.on('server:introquiz', (data) => {
             this.showQuizIntro(data.title, data.description);
@@ -232,7 +246,10 @@ export class QuizPlayScene extends BaseScene {
                 }
             };
 
-            callback(deviceInfo);
+            // No callback when replayed locally from a sync (see applySync)
+            if (typeof callback === 'function') {
+                callback(deviceInfo);
+            }
 
             // Make sure it's added to the scene
             this.add.existing(this.currentQuestion);
@@ -327,6 +344,36 @@ export class QuizPlayScene extends BaseScene {
             // this.showRatingUI();
         });
 
+    }
+
+    // applySync - make this player's screen match the server's state (after a refresh or reconnect).
+    // Safe to call any number of times; never rebuilds a question the player is part-way through answering.
+    private applySync(sync: any): void {
+        console.log('QuizPlayScene:: applySync:', sync);
+        // Nothing has happened yet (quiz not started) - stay on the waiting screen
+        if (!sync || !sync.screen) return;
+        const screen = sync.screen;
+
+        // Already showing exactly this screen (eg a brief reconnect mid-question) - leave it alone,
+        // so a half-typed or half-dragged answer is kept
+        if (screen.key === this.lastScreenKey) return;
+        this.lastScreenKey = screen.key;
+
+        // The server already has this player's answer for the current question - show that, never
+        // ask again (previously a refreshed player was left on "Waiting for quiz to start")
+        if ((screen.event === 'server:question' || screen.event === 'server:endquestion') && sync.answered) {
+            this.currentQuestionNumber = screen.event === 'server:question' ? sync.questionNumber : -1;
+            this.hasAnswered = true;
+            this.showAnswerSubmitted();
+            return;
+        }
+        if (screen.event === 'server:endquestion') {
+            this.hasAnswered = false;
+        }
+
+        // Otherwise replay the screen through the normal event handler, exactly as if it had just arrived
+        console.log('QuizPlayScene:: applySync replaying screen:', screen.event, screen.key);
+        this.socket.listeners(screen.event).forEach((handler: any) => handler(screen.data));
     }
 
     private showQuizIntro(title: string, description: string): void {

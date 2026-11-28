@@ -237,6 +237,13 @@ class QuizStateMachine {
 			this.quiz.roundTimerID = null;
 		}
 
+		// A host-response handler belongs to the state that registered it (QUESTION waits for the host's
+		// "question displayed", SHOW_ANSWER for overrules/reveal steps). If the host moved on by keypress
+		// before it fired, a late host:response must NOT advance the NEW state - that used to skip straight
+		// from COLLECT_ANSWERS into endQuestion() the moment the host's question fly-in finished.
+		// (Constructor calls transitionTo(INIT) before the room is fully wired - hence the guard.)
+		this.quiz.room?.deregisterHostResponseHandler();
+
 		switch (newState) {
 			case QuizState.INIT:
 				this.quiz.init();
@@ -360,6 +367,74 @@ export default class Quiz extends Game {
 		// Catch host keypresses
 		this.room.registerHostKeypressHandler(this.keypressHandler.bind(this));
 
+		// The last "screen" event sent to hosts / to players (see setHostScreen/setPlayerScreen).
+		// A client that (re)connects or refreshes is redrawn by replaying it - see getHostSync/getPlayerSync.
+		this.hostScreen = null;
+		this.playerScreen = null;
+		// Per-player override of playerScreen, for screens that differ per player (final rank)
+		this.playerScreenFor = {};
+
+	}
+
+	// screenKey - identifies one screen, so a client already showing it can skip the replay
+	screenKey(event) {
+		return `${event}:${this.roundNumber}:${this.questionNumber}:${this.mode}`;
+	}
+
+	// setHostScreen / setPlayerScreen
+	// Use for every event that REPLACES what a host / player sees (question, answer, scores, round end...),
+	// as opposed to incremental events (questionanswered, starttimer, hostaction). Sends it AND remembers it.
+	// The key is also stamped into the payload (screenKey) so clients know which screen they are showing,
+	// and can skip replaying a sync'd screen they already have.
+	setHostScreen(event, data) {
+		const key = this.screenKey(event);
+		data.screenKey = key;
+		this.hostScreen = { event, data, key };
+		this.room.emitToHosts(event, data);
+	}
+	setPlayerScreen(event, data) {
+		const key = this.screenKey(event);
+		data.screenKey = key;
+		this.playerScreen = { event, data, key };
+		this.playerScreenFor = {};
+		this.room.emitToAllPlayers(event, data);
+	}
+
+	// getHostSync - everything a host needs to redraw itself from scratch (sent by room as server:sync)
+	getHostSync() {
+		return {
+			state: this.stateMachine?.state ?? null,
+			roundNumber: this.roundNumber,
+			questionNumber: this.questionNumber,
+			screen: this.hostScreen,
+			// Who has answered the current question - lets the host pop any avatar whose
+			// server:questionanswered it missed while disconnected
+			answered: Object.keys(this.question?.responses || {})
+		};
+	}
+
+	// getPlayerSync - everything one player needs to redraw their own screen (sent by room as server:sync)
+	getPlayerSync(player) {
+		return {
+			state: this.stateMachine?.state ?? null,
+			questionNumber: this.question?.questionNumber ?? null,
+			screen: (player && this.playerScreenFor[player.sessionID]) || this.playerScreen,
+			answered: !!(player && this.question?.responses?.[player.sessionID])
+		};
+	}
+
+	// getInitData - quiz metadata the host shows in the waiting phase (also needed when a host resumes)
+	getInitData() {
+		return {
+			title: this.quizData?.title || 'Untitled Quiz',
+			description: this.quizData?.description || '',
+			quizMap: this.quizData?.rounds?.map((round) => ({
+				title: round.title,
+				questionCount: round.questions.length,
+				showAnswer: round.showAnswer,
+				updateScores: round.updateScores
+			})) || []
+		};
 	}
 
 	// Add methods for game-specific logic here
@@ -400,16 +475,7 @@ export default class Quiz extends Game {
 		}
 
 		// Return metadata for the "Waiting to Start Phase"
-		return {
-			title: this.quizData?.title || 'Untitled Quiz',
-			description: this.quizData?.description || '',
-			quizMap: this.quizData?.rounds?.map((round) => ({
-				title: round.title,
-				questionCount: round.questions.length,
-				showAnswer: round.showAnswer,
-				updateScores: round.updateScores
-			})) || []
-		};
+		return this.getInitData();
 	}
 
 	// startGame is a required function for a class that extends Game
@@ -471,79 +537,9 @@ export default class Quiz extends Game {
 		return String(config.quizID) === String(this.quizData._id);
 	}
 
-	// onPlayerReconnect is a required function for a class that extends Game
-	// Called by room when a player connects OR reconnects to the game
-	// We need to resend any current question or answer state to the reconnected player
-	// socket is the new socket for the (re)connected player
-	onPlayerReconnect(player, socket) {
-
-		console.log('Quiz::onPlayerReconnect:', player.sessionID, 'State:', this.stateMachine.state);
-
-		// If we are currently in a question, send it to the reconnected player
-		if (this.stateMachine.state === QuizState.COLLECT_ANSWERS) {
-			
-			// Check if player has already answered
-			if (this.question && this.question.responses && this.question.responses[player.sessionID]) {
-				console.log('Player already answered - client will remain in waiting state');
-				return;
-			}
-
-			if (this.question) {
-				// Prepare player question (logic duplicated from collectAnswers for now)
-				let playerQuestion = {};
-				playerQuestion.mode = 'ask';
-				playerQuestion.direction = this.stateMachine.direction;
-				playerQuestion.questionNumber = this.question.questionNumber;
-				playerQuestion.type = this.question.type;
-				playerQuestion.optionsShuffled = this.question.optionsShuffled;
-				playerQuestion.itemsShuffled = this.question.itemsShuffled;
-				playerQuestion.leftItemsShuffled = this.question.leftItemsShuffled;
-				playerQuestion.itemImagesShuffled = this.question.itemImagesShuffled;
-				playerQuestion.extra = this.question.extra;
-				// Ordering needs the original (pre-shuffle) items array alongside itemImages -
-				// see the matching comment in collectAnswers().
-				if (playerQuestion.type === 'ordering') {
-					playerQuestion.items = this.question.items;
-					playerQuestion.itemImages = this.question.itemImages;
-				}
-				// Ensure rightItems are sent to players (fallback to legacy pairs)
-				let rightItems = this.question.rightItems;
-				if ((!Array.isArray(rightItems)) && Array.isArray(this.question.pairs)) {
-					rightItems = this.question.pairs.map((p) => ({ text: p.right }));
-				}
-				playerQuestion.rightItems = rightItems;
-				if (playerQuestion.type == 'hotspot' || playerQuestion.type == 'point-it-out') {
-					playerQuestion.image = this.question.image;
-				}
-
-				console.log('Re-sending question to reconnected player:', player.sessionID);
-				socket.emit('server:question', playerQuestion, (acknowledgement) => {
-					console.log('Acknowledgement from player:', player.sessionID, acknowledgement);
-				});
-			}
-		}
-		// If we are currently showing an answer, send it to the reconnected player
-		if (this.stateMachine.state === QuizState.SHOW_ANSWER) {
-			if (this.question) {
-				let localQuestion = structuredClone(this.question);
-				localQuestion.mode = 'answer';
-				localQuestion.direction = this.stateMachine.direction;
-				localQuestion.optionsShuffled = this.question.optionsShuffled;
-				localQuestion.itemsShuffled = this.question.itemsShuffled;
-				localQuestion.leftItemsShuffled = this.question.leftItemsShuffled;
-				localQuestion.responses = this.question.responses;
-
-				const scores = this.calculateQuestionScore(localQuestion, this.round);
-				socket.emit('server:showanswer', { 'scores': scores });
-			}
-		}
-		// If we are in the closing credits state, send to player
-		if (this.stateMachine.state === QuizState.CLOSING_CREDITS) {
-			socket.emit('server:closingcredits', {
-				title: this.quizData.title
-			});
-		}
-	}
+	// onPlayerReconnect: not used by the quiz - room sends server:sync from getPlayerSync() instead,
+	// which covers every state (the old version only covered three, and sent nothing at all to a
+	// player who had already answered - which left a refreshed player stuck on "Waiting for quiz to start").
 
 
 	// keyPressHandler
@@ -624,8 +620,7 @@ export default class Quiz extends Game {
 			return;
 		}
 
-		// Return the Promise from emitToHosts back to the caller
-		this.room.emitToHosts('server:introround', { roundnumber: this.roundNumber, title: this.round.title, description: this.round.description, duration: 8 }, true)
+		this.setHostScreen('server:introround', { roundnumber: this.roundNumber, title: this.round.title, description: this.round.description, duration: 8 });
 	}
 
 	// nextRound
@@ -798,7 +793,7 @@ export default class Quiz extends Game {
 		}).bind(this);
 
 		console.log('doQuestion:', this.mode, this.questionNumber, this.question, hostQuestion);
-		this.room.emitToHosts('server:question', hostQuestion);
+		this.setHostScreen('server:question', hostQuestion);
 
 		// In cases where we are live streaming we DON'T want to move to the next state automatically
 		// Moving to next state automatically would mean sending players the question - happens the moment host has completed displaying the question
@@ -942,13 +937,7 @@ export default class Quiz extends Game {
 		}
 		this.room.registerClientResponseHandler(responseHandler);
 
-		// Add timestamp before sending
-		const questionSentTime = Date.now();
-
-		this.room.emitToAllPlayers("server:question", playerQuestion, (acknowledgement) => {
-			const roundTripTime = Date.now() - questionSentTime;
-			console.log('Player acknowledged question:', acknowledgement, 'RTT (ms):', roundTripTime);
-		});
+		this.setPlayerScreen('server:question', playerQuestion);
 
 		if (this.round.roundTimer > 0) {
 			this.roundTimerID = setTimeout(() => {
@@ -990,14 +979,15 @@ export default class Quiz extends Game {
 		localQuestion.responses = this.question.responses;
 
 		// Calculate scores and derived answers (like number-average) BEFORE emitting to Host
+		let scores = {};
 		if (this.question.type !== 'draw') {
-			this.calculateQuestionScore(localQuestion, this.round);
+			scores = this.calculateQuestionScore(localQuestion, this.round) || {};
 			// Sync derived values back to original question object
 			this.question.answer = localQuestion.answer;
 		}
 
 		console.dir('showAnswer:', localQuestion);
-		this.room.emitToHosts('server:showanswer', localQuestion);
+		this.setHostScreen('server:showanswer', localQuestion);
 
 		// Since we now have the chance that host wants to overrule a player score we need a host response handler
 		// We also have the Ordering question that steps through so we have two host response events to deal with here
@@ -1013,9 +1003,10 @@ export default class Quiz extends Game {
 			}
 		});
 
-		// For now also just send same event to all players - QuizPlayScene will decide what to display
-		// Special cases such as the one below will need to be catered for here... for now just send to all
-		this.room.emitToAllPlayers('server:showanswer', localQuestion);
+		// Players only need the per-player scores for this question (QuizPlayScene.showAnswer picks out its own) -
+		// previously every player was sent the whole question including EVERY player's answer, twice.
+		// Draw questions have no score yet at this point (scored later by players/host) - empty scores.
+		this.setPlayerScreen('server:showanswer', this.question.type === 'draw' ? {} : { 'scores': scores });
 
 		// Special case for draw questions - we show all answers on the host screen but send each player a different player's answer and get them to score it
 		if (this.question.type === 'draw') {
@@ -1023,8 +1014,6 @@ export default class Quiz extends Game {
 		} else {
 			// Scoring already done above for non-draw questions
 			console.log('showAnswer: updated responses with scores:', localQuestion.responses);
-			// Send a focused update of responses/scores to all players
-			this.room.emitToAllPlayers('server:showanswer', { 'responses': localQuestion.responses });
 		}
 	}
 
@@ -1090,7 +1079,7 @@ export default class Quiz extends Game {
 
 		const scores = this.calculateCumulativeScore();
 		console.log('updateScores:', scores);
-		this.room.emitToHosts('server:updatescores', { 'scores': scores });
+		this.setHostScreen('server:updatescores', { 'scores': scores });
 
 		// Log some basic results of this round to the console
 		this.printRoundSummary();
@@ -1415,7 +1404,7 @@ export default class Quiz extends Game {
 	// Specifically: deregister the client responder so we don't catch unwanted answers in between other states
 	endQuestion() {
 		console.log('endQuestion:', this.question);
-		this.room.emitToAllPlayers('server:endquestion');
+		this.setPlayerScreen('server:endquestion', {});
 		this.room.deregisterClientResponseHandler();
 		// Also send to host so they can perform any relevant clean-up
 		this.room.emitToHosts('server:endquestion');
@@ -1484,7 +1473,7 @@ export default class Quiz extends Game {
 		} else {
 			information.description = "Let's move on...";
 		}
-		this.room.emitToHosts('server:endround', information)
+		this.setHostScreen('server:endround', information);
 	}
 
 	// Outputs a tabular summary of the current round to the console
@@ -1534,7 +1523,7 @@ export default class Quiz extends Game {
 		
 		const scores = this.calculateCumulativeScore();
 		console.log('endQuiz:', this.roundNumber, this.questionNumber, scores);
-		this.room.emitToHosts('server:endquiz', { title: this.quizData.title, scores: scores });
+		this.setHostScreen('server:endquiz', { title: this.quizData.title, scores: scores });
 
 
 		// Sort scores to determine rank
@@ -1606,17 +1595,22 @@ export default class Quiz extends Game {
 				rank: r.rank
 			}));
 
+			this.playerScreenFor = {};
 			playerResults.forEach((result, index) => {
 				console.log('playerResults:', result);
 				const sessionID = sortedScores[index][0];
 				const player = this.players.find(p => p.sessionID === sessionID);
+				const finalData = {
+					rank: result.rank,
+					score: result.totalScore,
+					totalPlayers: playerResults.length,
+					screenKey: this.screenKey('server:endquiz')
+				};
+				// Each player's final screen differs (their own rank) - remember it per player for resync
+				this.playerScreenFor[sessionID] = { event: 'server:endquiz', data: finalData, key: this.screenKey('server:endquiz') };
 				if (player && player.socketID) {
 					console.log(`Notifying player ${player.name} of final rank ${result.rank}`);
-					this.room.emitToPlayers([player.socketID], 'server:endquiz', {
-						rank: result.rank,
-						score: result.totalScore,
-						totalPlayers: playerResults.length
-					});
+					this.room.emitToPlayers([player.socketID], 'server:endquiz', finalData);
 				}
 			});
 
@@ -1628,10 +1622,10 @@ export default class Quiz extends Game {
 
 	closingCredits() {
 		console.log('closingCredits:');
-		this.room.emitToHosts('server:closingcredits', {
+		this.setHostScreen('server:closingcredits', {
 			title: this.quizData.title
 		});
-		this.room.emitToAllPlayers('server:closingcredits', {
+		this.setPlayerScreen('server:closingcredits', {
 			title: this.quizData.title
 		});
 

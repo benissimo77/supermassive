@@ -186,7 +186,9 @@ export class PhaserPlayer extends Phaser.GameObjects.Container {
 		}
 	}
 	resetPlayerScoreText() {
-		this.playerScoreText.setText('');
+		// playerScoreText only exists once the avatar texture has loaded (see constructor) - a throw
+		// here would abort the host's question-start loop for every remaining player
+		this.playerScoreText?.setText('');
 		if (this.playerScore) {
 			this.updatePlayerScore(this.playerScore);
 		}
@@ -250,7 +252,7 @@ export class PhaserPlayer extends Phaser.GameObjects.Container {
 			this.playerTexture.setAlpha(0.4);
 		}
 		this.stopFlames();
-		this.playerScoreText.setText('');
+		this.playerScoreText?.setText('');
 		this.playerConfig.connected = false;
 	}
 	connect(): void {
@@ -479,6 +481,9 @@ export class PhaserPlayer extends Phaser.GameObjects.Container {
 
 	public getPlayerState(): PhaserPlayerState {
 		return this.playerState;
+	}
+	public isConnected(): boolean {
+		return this.playerConfig.connected !== false;
 	}
 	setPlayerState(newState: PhaserPlayerState): void {
 		this.playerState = newState;

@@ -62,6 +62,14 @@ export class QuizHostScene extends BaseScene {
     private instructionState: 'hidden' | 'minimized' | 'maximized' = 'maximized';
     private lobbyHUD: LobbyHUD | null = null;
 
+    // State sync (see applySync): which server screen we are currently showing (server stamps screenKey
+    // into every screen event), and who has answered the current question - kept per question so pops
+    // can be (re)applied once the question's own setup has finished, since that setup resets every avatar.
+    private lastScreenKey: string | null = null;
+    private answeredKey: string = '';
+    private answeredSet: Set<string> = new Set();
+    private questionReady: boolean = false;
+
     // Add this constructor to set the scene key
     constructor() {
         super(QuizHostScene.KEY);
@@ -234,9 +242,15 @@ export class QuizHostScene extends BaseScene {
             if (readyResponse && readyResponse.success && readyResponse.roomID) {
                 this.roomID = readyResponse.roomID;
 
-                // Show rich lobby waiting sequence immediately using returning consolidated data
-                // (lobbyHUD.showInstructionPanel() loads the QR image itself, no separate load step needed here)
-                this.waitingToStart(readyResponse);
+                if (readyResponse.resumed) {
+                    // Game already running (host page was refreshed) - skip the lobby; the server:sync
+                    // that follows this ack redraws the current screen
+                    this.resumeGame(readyResponse);
+                } else {
+                    // Show rich lobby waiting sequence immediately using returning consolidated data
+                    // (lobbyHUD.showInstructionPanel() loads the QR image itself, no separate load step needed here)
+                    this.waitingToStart(readyResponse);
+                }
             } else {
                 console.error('QuizHostScene:: Consolidated bootstrap failed:', readyResponse);
                 this.socket?.emit('consolelog', `QuizHostScene:: Consolidated bootstrap failed: ${readyResponse ? readyResponse.error : 'Unknown'}`);
@@ -247,6 +261,105 @@ export class QuizHostScene extends BaseScene {
     update(time: number, delta: number): void {
         this.beatManager.update();
         this.lobbyHUD?.updateHUDTimerGraphics();
+    }
+
+    // resumeGame - host page reloaded mid-game: no lobby, just the persistent chrome; the server:sync
+    // sent straight after the host:ready ack replays the current screen (see applySync)
+    private resumeGame(data: any): void {
+        console.log('QuizHostScene:: resuming game in progress:', data.title);
+        this.isSolo = !!data.isSolo;
+        if (data.quizMap && this.quizMap) {
+            this.quizMap.setMapData(data.quizMap);
+        }
+        if (data.isSolo) {
+            const nextButton = this.createSimpleButton(1800, this.getY(60), 'NEXT ▶');
+            this.topContainer.add(nextButton);
+        }
+    }
+
+    // requestSync - ask the server for the full current state (after a reconnect). Retries a couple of
+    // times if the request itself is lost, since this is what repairs everything missed while offline.
+    private requestSync(attempt: number = 1): void {
+        this.socket.timeout(3000).emit('client:sync', {}, (err: any, sync: any) => {
+            if (err) {
+                if (attempt < 3) this.requestSync(attempt + 1);
+                return;
+            }
+            this.applySync(sync);
+        });
+    }
+
+    // applySync - make this host screen match the server's state. Safe to call any number of times.
+    private applySync(sync: any): void {
+        if (!sync) return;
+        console.log('QuizHostScene:: applySync:', sync);
+
+        // 1. Players: create any avatar we never heard about, and match everyone's connected state
+        (sync.players || []).forEach((playerConfig: PlayerConfig) => {
+            this.handlePlayerConnect(playerConfig);
+            let player = this.getPlayerBySessionID(playerConfig.sessionID);
+            const isNew = !player;
+            if (isNew) {
+                player = this.addPlayer(playerConfig);
+            }
+            if (playerConfig.connected && !player.isConnected()) {
+                player.connect();
+            } else if (!playerConfig.connected && (isNew || player.isConnected())) {
+                player.disconnect();
+            }
+        });
+        this.lobbyHUD?.updatePlayerCount(this.getPlayerConfigsAsArray().filter(p => p.connected).length);
+
+        // 2. Screen: if the server has moved on to a screen we never received, replay it through the
+        //    normal event handler (exactly as if the event had just arrived)
+        if (sync.screen && sync.screen.key !== this.lastScreenKey) {
+            this.lastScreenKey = sync.screen.key;
+            console.log('QuizHostScene:: applySync replaying screen:', sync.screen.event, sync.screen.key);
+            this.socket.listeners(sync.screen.event).forEach((handler: any) => handler(sync.screen.data));
+        }
+
+        // 3. Answers: pop every avatar that has answered (including any whose questionanswered we missed)
+        if (sync.state === 'COLLECT_ANSWERS') {
+            this.noteAnswered(`${sync.roundNumber}:${sync.questionNumber}`, sync.answered || [], false);
+        }
+    }
+
+    // noteAnswered - record answers for a question; pop them now if the question is fully set up,
+    // otherwise they are popped at the end of the server:question handler
+    private noteAnswered(key: string, sessionIDs: string[], playSound: boolean): void {
+        if (key !== this.answeredKey) {
+            this.answeredKey = key;
+            this.answeredSet = new Set();
+        }
+        sessionIDs.forEach(sessionID => this.answeredSet.add(sessionID));
+        if (this.questionReady) {
+            sessionIDs.forEach(sessionID => this.popPlayer(sessionID, playSound));
+        }
+    }
+
+    // popPlayer - the "answer received" animation: avatar pops up from the bottom and floats free
+    private popPlayer(sessionID: string, playSound: boolean): void {
+        const player: PhaserPlayer = this.getPlayerBySessionID(sessionID);
+        if (!player) return;
+        // Already popped (eg a sync repeating an answer we already showed)
+        const state = player.getPlayerState();
+        if (state === PhaserPlayerState.ANSWERED || state === PhaserPlayerState.FLOATING) return;
+
+        player.setPlayerState(PhaserPlayerState.ANSWERED);
+        this.tweens.killTweensOf(player);
+        if (playSound) {
+            this.soundManager.playFX('question-answered', 0.3);
+        }
+        this.tweens.add({
+            targets: player,
+            y: this.getY(880),
+            duration: 500,
+            ease: 'Back.InOut',
+            onComplete: () => {
+                player.setPlayerState(PhaserPlayerState.FLOATING);
+                this.animatePlayer(player);
+            }
+        });
     }
 
     private waitingToStart(data: any): void {
@@ -352,8 +465,16 @@ export class QuizHostScene extends BaseScene {
         this.registerSocketListener('server:players', (playerConfigs: PlayerConfig[]) => {
             console.log('QuizHostScene:: server:players:', playerConfigs);
 
+            // A player can connect (playerconnect -> avatar created) while host:ready is still being
+            // processed, and then also be in this list - never create a second avatar for them
+            // (the orphaned first one would keep roaming and never pop)
             playerConfigs.forEach((playerConfig: PlayerConfig) => {
-                this.addPlayer(playerConfig);
+                const existing = this.getPlayerBySessionID(playerConfig.sessionID);
+                if (existing) {
+                    existing.connect();
+                } else {
+                    this.addPlayer(playerConfig);
+                }
             });
 
             this.lobbyHUD?.updatePlayerCount(this.getPlayerConfigsAsArray().filter(p => p.connected).length);
@@ -394,8 +515,27 @@ export class QuizHostScene extends BaseScene {
             this.showRoundIntro(data.roundnumber, data.title, data.description);
         });
 
+        // Full state snapshot - sent after host:ready (see room.js) and returned by client:sync
+        this.registerSocketListener('server:sync', (sync) => this.applySync(sync));
+
+        // A 'connect' after this scene exists is a REconnect - anything sent while we were offline is
+        // lost, so ask for the full current state
+        this.registerSocketListener('connect', () => this.requestSync());
+
+        // Track which server screen we are showing (server stamps screenKey into every screen event)
+        const trackScreen = (event: string, data: any) => {
+            if (data && typeof data === 'object' && data.screenKey) {
+                this.lastScreenKey = data.screenKey;
+            }
+        };
+        this.socket.onAny(trackScreen);
+        this.events.once('shutdown', () => this.socket.offAny(trackScreen));
+
         // Listen for question - not sure if this should all be here...
         this.registerSocketListener('server:question', async (question, callback) => {
+            // Answers that arrive while this question is still being built are held (see noteAnswered)
+            // and popped once the setup below has put every avatar into ANSWERING
+            this.questionReady = false;
             if (question.roundNumber && question.questionNumber) {
                 this.currentRoundNumber = question.roundNumber;
                 this.currentQuestionNumber = question.questionNumber;
@@ -473,13 +613,21 @@ export class QuizHostScene extends BaseScene {
             // Set all players to state of ANSWERING
             // - re-parent them in playerContainer
             // - animate them to the bottom of the screen on the next tween update
+            this.racetrack.flyOut().play();
             this.players.forEach((player: PhaserPlayer) => {
                 this.reparentObject(player, this.playerContainer);
                 player.setPlayerState(PhaserPlayerState.ANSWERING);
                 player.resetPlayerScoreText();
                 this.animatePlayer(player);
-                this.racetrack.flyOut().play();
             });
+
+            // Now (and only now) pops can be shown - including any answers that arrived during setup
+            if (question.mode === 'ask') {
+                this.questionReady = true;
+                if (this.answeredKey === `${this.currentRoundNumber}:${this.currentQuestionNumber}`) {
+                    this.answeredSet.forEach((sessionID) => this.popPlayer(sessionID, false));
+                }
+            }
 
         });
 
@@ -487,22 +635,7 @@ export class QuizHostScene extends BaseScene {
         this.registerSocketListener('server:questionanswered', (data) => {
             this.playerAnswers.set(data.sessionID, data.response);
             this.updatePlayerAnswer(data.sessionID, data.response);
-            const player: PhaserPlayer = this.getPlayerBySessionID(data.sessionID);
-            if (player) {
-                player.setPlayerState(PhaserPlayerState.ANSWERED);
-                this.tweens.killTweensOf(player);
-                this.soundManager.playFX('question-answered', 0.3);
-                this.tweens.add({
-                    targets: player,
-                    y: this.getY(880),
-                    duration: 500,
-                    ease: 'Back.InOut',
-                    onComplete: () => {
-                        player.setPlayerState(PhaserPlayerState.FLOATING);
-                        this.animatePlayer(player);
-                    }
-                });
-            }
+            this.noteAnswered(`${this.currentRoundNumber}:${this.currentQuestionNumber}`, [data.sessionID], true);
         });
 
         // endquestion - clean up any question-specific elements

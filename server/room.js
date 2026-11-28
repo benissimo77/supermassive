@@ -2,6 +2,7 @@
 import { Player, Phases, Roles } from './models/allModels.js';
 import { mongoose } from './db.js';
 import GameSession from './models/mongo.gameSession.js';
+import GameEvents from './models/mongo.gameEvents.js';
 import PlayerResult from './models/mongo.playerResult.js';
 import { GhostManager } from './services/GhostManager.js';
 import { createRateLimiter } from './utils/rateLimiter.js';
@@ -12,6 +13,14 @@ const ROOM_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 // Pragmatic spam guard for the 'consolelog' debug event - shared across all rooms, keyed by socket ID
 const consoleLogLimiter = createRateLimiter(20, 10_000); // 20 messages / 10s per socket
+
+// Event journal (see logEvent/flushJournal) - caps keep a runaway client from growing it without bound
+const JOURNAL_MAX_EVENTS = 50_000;
+const CLIENT_JOURNAL_MAX_ENTRIES = 3_000;
+const CLIENT_JOURNAL_MAX_BATCH = 200;
+const CLIENT_JOURNAL_MAX_ENTRY_CHARS = 500;
+// High-frequency/diagnostic events that would only drown out the game events we care about
+const JOURNAL_SKIP_EVENTS = new Set(['server:ping', 'client:pong', 'consolelog', 'client:journal']);
 
 class Room {
 
@@ -52,6 +61,11 @@ class Room {
 			eventLoopLag: []
 		}
 
+		// Server-side event journal for the current game (see logEvent) - flushed to the gameevents
+		// collection every 60s and at game end, so even an abandoned game keeps its record.
+		this.resetJournal();
+		this.pingTicks = 0;
+
 		/* Sample telemetry structure for a client
 		"sessionID": {
 			latency: [
@@ -74,8 +88,84 @@ class Room {
 		this.pingInterval = setInterval(() => {
 			this.pingAllClients();
 			this.checkIdle();
+			// Every second tick (60s) persist the journal + telemetry so far
+			this.pingTicks++;
+			if (this.pingTicks % 2 === 0) {
+				this.flushJournal();
+			}
 		}, 30000);
 
+	}
+
+	// resetJournal
+	// Start a fresh journal (new gameevents document) - on room creation and after each saved game
+	resetJournal() {
+		this.journal = {
+			id: new mongoose.Types.ObjectId(),
+			startedAt: new Date(),
+			events: [],
+			flushed: 0
+		};
+	}
+
+	// logEvent
+	// Record one game event in the room journal. dir: 'in' (client->server), 'out' (server->client),
+	// 'drop' (we tried to send but had no socket for that client - the message was lost), or
+	// 'connect'/'disconnect'. 'conn' records whether the socket believed itself connected at that
+	// moment - an 'out' with conn=true that the client journal never received points to a zombie socket.
+	// Only small summaries are kept (event name, size), never full payloads.
+	logEvent(dir, event, sessionID, data, socket, extra = null) {
+		if (JOURNAL_SKIP_EVENTS.has(event)) return;
+		if (this.journal.events.length >= JOURNAL_MAX_EVENTS) return;
+		let size = 0;
+		if (data !== undefined && typeof data !== 'function') {
+			try { size = JSON.stringify(data)?.length || 0; } catch (e) { size = -1; }
+		}
+		const entry = {
+			t: Date.now(),
+			dir: dir,
+			ev: event,
+			sid: sessionID || null,
+			conn: socket ? socket.connected === true : false,
+			st: this.game?.stateMachine?.state ?? null,
+			q: this.game?.question?.questionNumber ?? null,
+			sz: size
+		};
+		if (extra) entry.x = extra;
+		this.journal.events.push(entry);
+	}
+
+	// flushJournal
+	// Append any journal events not yet saved, and refresh the telemetry snapshot, in this game's
+	// gameevents document (upsert). Flushes are chained so they never overlap/double-push.
+	// Never throws - telemetry must not be able to break the game.
+	flushJournal(gameSessionID = null) {
+		this.flushChain = (this.flushChain || Promise.resolve()).then(() => this.writeJournal(gameSessionID));
+		return this.flushChain;
+	}
+
+	async writeJournal(gameSessionID) {
+		const j = this.journal;
+		const newEvents = j.events.slice(j.flushed);
+		// Don't create documents for rooms that never ran a game (e.g. dashboard visits)
+		if (j.flushed === 0 && (!this.game || newEvents.length === 0)) return;
+
+		const update = {
+			$setOnInsert: { roomCode: this.id, startedAt: j.startedAt },
+			$set: { telemetry: this.telemetry, gameType: this.game?.name ?? null }
+		};
+		if (newEvents.length > 0) {
+			update.$push = { events: { $each: newEvents } };
+		}
+		if (gameSessionID) {
+			update.$set.gameSessionID = gameSessionID;
+		}
+		try {
+			await GameEvents.updateOne({ _id: j.id }, update, { upsert: true });
+			j.flushed += newEvents.length;
+		} catch (error) {
+			console.error(`Room::writeJournal: failed for room ${this.id}:`, error.message);
+		}
 	}
 
 	clearPingInterval() {
@@ -92,6 +182,20 @@ class Room {
 
 		// Instantly add this user's socket to this room
 		socket.join(this.id);
+
+		// Journal every event in/out of this socket (ghost sockets don't support onAny - skip them)
+		const journalSessionID = userObj.sessionID;
+		if (typeof socket.onAny === 'function') {
+			socket.onAny((event, data) => this.logEvent('in', event, journalSessionID, data, socket));
+			socket.onAnyOutgoing((event, data) => this.logEvent('out', event, journalSessionID, data, socket));
+			this.logEvent('connect', 'socket:connect', journalSessionID, undefined, socket, {
+				socketID: socket.id,
+				recovered: socket.recovered === true,
+				transport: socket.conn?.transport?.name,
+				role: userObj.host ? 'host' : (userObj.role === 'admin' ? 'admin' : 'player'),
+				name: userObj.name
+			});
+		}
 
 		// And instantiate a client object for storing telemetry data
 		if (this.telemetry.clients[userObj.sessionID]) {
@@ -264,9 +368,37 @@ class Room {
 			if (this.telemetry.clients[sessionID]) {
 				this.telemetry.clients[sessionID].disconnects.push( { timestamp: new Date(), reason: reason } );
 			}
+			this.logEvent('disconnect', 'socket:disconnect', journalSessionID, undefined, null, { socketID: socket.id, reason: reason });
 			consoleLogLimiter.reset(socket.id);
 			this.removePlayer(socket.id);
 		})
+		// client:journal
+		// The client's own record of page/network/socket lifecycle (visibility, freeze/resume, online/offline,
+		// disconnect reasons as the client saw them, main-thread stalls, wake lock) - see src/utils/connectionJournal.ts.
+		// Sent in batches after each (re)connect and periodically; stored per client in telemetry.
+		socket.on('client:journal', (data, callback) => {
+			const client = this.telemetry.clients[journalSessionID];
+			if (client && data && Array.isArray(data.entries)) {
+				client.journal = client.journal || [];
+				const space = CLIENT_JOURNAL_MAX_ENTRIES - client.journal.length;
+				if (space > 0) {
+					const accepted = data.entries
+						.slice(0, Math.min(space, CLIENT_JOURNAL_MAX_BATCH))
+						.filter(e => {
+							try { return e && typeof e === 'object' && JSON.stringify(e).length <= CLIENT_JOURNAL_MAX_ENTRY_CHARS; }
+							catch (err) { return false; }
+						});
+					client.journal.push(...accepted);
+				}
+				if (data.context && typeof data.context === 'object') {
+					client.context = data.context;
+				}
+			}
+			if (typeof callback === 'function') {
+				callback({ ok: true });
+			}
+		});
+
 		socket.on('consolelog', (data) => {
 			if (!consoleLogLimiter.allow(socket.id)) return;
 			console.log('Message from:', socket.id);
@@ -484,10 +616,12 @@ class Room {
 
 	pingAllClients() {
 
-		// Check if we have any connected clients
+		// Check if we have any connected clients IN THIS ROOM (not server-wide - that made every room
+		// ping as soon as any two sockets existed anywhere, and never ping when this room was alone)
 		// We check for >1 because we assume 1 client equals just a host - nothing much to collect at this point
-		if (this.#io.sockets.sockets.size > 1) {
-			console.log(`Pinging ${this.#io.sockets.sockets.size} clients in the room...`);
+		const roomSize = this.#io.sockets.adapter.rooms.get(this.id)?.size || 0;
+		if (roomSize > 1) {
+			console.log(`Pinging ${roomSize} clients in room ${this.id}...`);
 
 			const timestamp = Date.now();
 
@@ -604,6 +738,10 @@ class Room {
 			console.log('Game session saved:');
 			console.dir(session);
 
+			// Final journal flush, linked to the saved session, then start a fresh journal for any next game
+			await this.flushJournal(session._id);
+			this.resetJournal();
+
 			// This Room object can outlive a single game (same room code re-hosted without a full
 			// 5-minute idle teardown in between - see ROOM_IDLE_TIMEOUT_MS/checkIdle), but
 			// this.telemetry was only ever initialized once, in the constructor. Without resetting
@@ -631,6 +769,8 @@ class Room {
 			}	
 		} catch (error) {
 			console.error('Error saving game session and/or player results:', error);
+			// Still keep whatever the journal has (flushJournal never throws)
+			await this.flushJournal();
 		}
 	}
 
@@ -688,6 +828,8 @@ class Room {
 			const hostSocket = this.getSocket(host.socketID);
 			if (hostSocket) {
 				hostSocket.emit(event, data, wrappedCallback);
+			} else {
+				this.logEvent('drop', event, host.sessionID, data, null);
 			}
 		});
 
@@ -722,9 +864,11 @@ class Room {
 						playerSocketBySession.emit(event, data, wrappedCallback);
 					} else {
 						console.error(`Cannot emit to player ${player.name} - socket ${player.socketID} not found`);
+						this.logEvent('drop', event, player.sessionID, data, null);
 					}
 				} else {
 					console.error(`Cannot find player with socketID or sessionID: ${players[i]}`);
+					this.logEvent('drop', event, null, data, null, { target: players[i] });
 				}
 			}
 		}
@@ -736,6 +880,11 @@ class Room {
 		const playerSockets = this.players
 			.filter(player => player.connected)
 			.map((player) => { return player.socketID });
+
+		// Players already known to be disconnected are skipped - journal it, they will need a resync
+		this.players
+			.filter(player => !player.connected)
+			.forEach(player => this.logEvent('drop', event, player.sessionID, data, null, { skipped: 'disconnected' }));
 
 		// In single-player mode the host WILL be in the players array but we DON'T want to send the event to them
 		this.hosts.forEach(host => {

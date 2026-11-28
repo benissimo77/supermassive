@@ -19,4 +19,8 @@ router.use(checkAdmin);
 // GET /api/telemetry/all - everything the dashboard needs in one request (see telemetryController)
 router.get('/all', telemetryController.getAllTelemetry);
 
+// GET /api/telemetry/journals - recent game journals (no events); /journals/:id - one full journal
+router.get('/journals', telemetryController.listJournals);
+router.get('/journals/:id', telemetryController.getJournal);
+
 export default router;

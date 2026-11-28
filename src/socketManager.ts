@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import Phaser from 'phaser';
+import { installConnectionJournal } from './utils/connectionJournal';
 
 export default class SocketManagerPlugin extends Phaser.Plugins.BasePlugin {
     private socket: Socket | undefined;
@@ -18,6 +19,9 @@ export default class SocketManagerPlugin extends Phaser.Plugins.BasePlugin {
         this.socket.on('connect', () => {
             console.log('SocketManager: Connected to server:');
         });
+
+        // Record page/network/socket lifecycle for telemetry (see utils/connectionJournal.ts)
+        installConnectionJournal(this.socket);
 
     }
 

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Timeline - SuperMassive</title>
+    <link rel="stylesheet" href="/css/dashboard.css">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script type="module" src="/modules/dashboard.min.js" defer></script>
+    <script type="module" src="/host/dashboard/telemetry/timeline.js" defer></script>
+    <style>
+        #timeline-table td, #summary-table td { font-size: 0.85rem; padding: 3px 8px; vertical-align: top; }
+        #timeline-table td.mono { font-family: ui-monospace, Consolas, monospace; white-space: nowrap; }
+        tr.problem td { background: rgba(220, 60, 60, 0.12); }
+        tr.src-server td:nth-child(2) { color: #6aa0ff; }
+        tr.src-client td:nth-child(2) { color: #e0a040; }
+        .tl-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+        .bad { color: #e05050; font-weight: 700; }
+    </style>
+</head>
+<body>
+    <nav id="sidebar"></nav>
+
+    <main>
+        <div class="page-header">
+            <h1>Game Timeline</h1>
+            <p>Server event journal and each client's own connection journal, merged. Client times use the device clock (may be skewed by a second or two).
+               <a href="/host/dashboard/telemetry">Back to telemetry</a></p>
+        </div>
+
+        <div class="card">
+            <div class="card-body tl-controls">
+                <label>Game
+                    <select id="journal-select"><option value="">Loading...</option></select>
+                </label>
+                <label>Client
+                    <select id="client-select"><option value="">All clients</option></select>
+                </label>
+                <label>Show
+                    <select id="category-select">
+                        <option value="problems">Problems only</option>
+                        <option value="lifecycle" selected>Connection &amp; page lifecycle</option>
+                        <option value="all">Everything (incl. game traffic)</option>
+                    </select>
+                </label>
+                <label>Search
+                    <input type="text" id="search-input" placeholder="event name...">
+                </label>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><div><h2>Clients</h2><p class="card-subtitle" id="summary-subtitle"></p></div></div>
+            <div class="card-body" style="overflow-x:auto;">
+                <table id="summary-table">
+                    <thead>
+                        <tr>
+                            <th>Client</th><th>Role</th><th>Device</th><th>Reloads</th><th>Hidden (count / total)</th>
+                            <th>Max stall</th><th>Freezes</th><th>Server disconnects</th><th>Client disconnects</th>
+                            <th>Dropped sends</th><th>Sent / received</th><th>Wake lock</th><th>Journal</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><div><h2>Timeline</h2><p class="card-subtitle" id="timeline-subtitle"></p></div></div>
+            <div class="card-body" style="overflow-x:auto;">
+                <table id="timeline-table">
+                    <thead><tr><th>Time</th><th>Source</th><th>Client</th><th>Kind</th><th>Event</th><th>Detail</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

@@ -2,6 +2,7 @@ import SocketManagerPlugin from './socketManager';
 import { Socket } from 'socket.io-client';
 import { PlayerConfig } from 'src/quiz/PhaserPlayer';
 import { SoundManager } from 'src/audio/SoundManager';
+import { journal } from 'src/utils/connectionJournal';
 
 export abstract class BaseScene extends Phaser.Scene {
     protected currentHeight = 1080;
@@ -711,6 +712,7 @@ export abstract class BaseScene extends Phaser.Scene {
         if (!('wakeLock' in navigator)) {
             console.log('Wake lock API not supported on this device');
             this.socket.emit('consolelog', `Wake lock API not supported: ${this.getDeviceType()} : ${window.isSecureContext}`);
+            journal('wakelock', { result: 'unsupported' });
             return;
         }
         if (BaseScene.wakeLock === null && 'wakeLock' in navigator) {
@@ -718,8 +720,12 @@ export abstract class BaseScene extends Phaser.Scene {
                 BaseScene.wakeLock = await navigator.wakeLock.request('screen');
                 console.log('Wake lock activated');
                 this.socket.emit('consolelog', `Wake lock active: ${this.getDeviceType()}`);
+                journal('wakelock', { result: 'granted' });
+                // The browser can also release it on its own (e.g. when the page is hidden) - record that too
+                BaseScene.wakeLock?.addEventListener?.('release', () => journal('wakelock', { result: 'released' }));
             } catch (err: any) {
                 console.error('Wake lock request failed:', err);
+                journal('wakelock', { result: 'failed', error: `${err?.name || ''} ${err?.message || err}`.slice(0, 120) });
                 // err.message alone tends to be a generic "Permission was denied" on WebKit
                 // regardless of the specific cause - log the state that actually distinguishes
                 // the remaining candidates (insecure context, document not yet visible, standalone

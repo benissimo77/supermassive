@@ -1,4 +1,6 @@
+import mongoose from 'mongoose';
 import GameSession from '../models/mongo.gameSession.js';
+import GameEvents from '../models/mongo.gameEvents.js';
 
 const telemetryController = {
     /**
@@ -112,6 +114,48 @@ const telemetryController = {
         } catch (err) {
             console.error('Telemetry error:', err);
             res.status(500).json({ error: 'Failed to retrieve telemetry' });
+        }
+    },
+
+    /**
+     * List recent game journals (gameevents collection - see Room.flushJournal) without their
+     * event arrays, for the timeline page's session picker.
+     */
+    async listJournals(req, res) {
+        try {
+            const limit = Math.min(parseInt(req.query.limit) || 50, 200);
+            const journals = await GameEvents.aggregate([
+                { $sort: { startedAt: -1 } },
+                { $limit: limit },
+                { $project: {
+                    roomCode: 1, gameType: 1, startedAt: 1, updatedAt: 1, gameSessionID: 1,
+                    eventCount: { $size: { $ifNull: ['$events', []] } },
+                    clientCount: { $size: { $objectToArray: { $ifNull: ['$telemetry.clients', {}] } } }
+                } }
+            ]);
+            res.status(200).json({ journals });
+        } catch (err) {
+            console.error('Telemetry listJournals error:', err);
+            res.status(500).json({ error: 'Failed to list journals' });
+        }
+    },
+
+    /**
+     * One full game journal: server events + telemetry (which holds each client's own journal).
+     */
+    async getJournal(req, res) {
+        try {
+            if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+                return res.status(400).json({ error: 'Invalid id' });
+            }
+            const journal = await GameEvents.findById(req.params.id).lean();
+            if (!journal) {
+                return res.status(404).json({ error: 'Not found' });
+            }
+            res.status(200).json(journal);
+        } catch (err) {
+            console.error('Telemetry getJournal error:', err);
+            res.status(500).json({ error: 'Failed to retrieve journal' });
         }
     }
 };

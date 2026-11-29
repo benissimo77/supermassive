@@ -1,6 +1,7 @@
 import { io, Socket } from 'socket.io-client';
 import Phaser from 'phaser';
 import { installConnectionJournal, journal } from './utils/connectionJournal';
+import { installWakeLock } from './utils/wakeLock';
 
 declare const __DEV__: boolean;
 
@@ -36,6 +37,9 @@ export default class SocketManagerPlugin extends Phaser.Plugins.BasePlugin {
 
         // Check the connection the moment the page comes back (see installWakeProbe)
         this.installWakeProbe(this.socket);
+
+        // Keep the screen on for the whole page (see utils/wakeLock.ts)
+        installWakeLock();
 
         // Dev-only console helpers for testing reconnection/resync - DevTools "Offline" does NOT cut an
         // already-open WebSocket (nor localhost traffic), so it can't be used to simulate a drop.

@@ -2,12 +2,12 @@ import SocketManagerPlugin from './socketManager';
 import { Socket } from 'socket.io-client';
 import { PlayerConfig } from 'src/quiz/PhaserPlayer';
 import { SoundManager } from 'src/audio/SoundManager';
-import { journal } from 'src/utils/connectionJournal';
 
 export abstract class BaseScene extends Phaser.Scene {
     protected currentHeight = 1080;
-    private static wakeLock: any = null;
     private overlay: Phaser.GameObjects.Rectangle | null = null;
+    private onGameHidden: (() => void) | null = null;
+    private onGameVisible: (() => void) | null = null;
     private resizeCount: number = 0;
     private lastResizeTime: number = 0;
     private resizeDebounceTimer: any = null;
@@ -154,19 +154,17 @@ export abstract class BaseScene extends Phaser.Scene {
     create(): void {
         console.log(`${this.scene.key}:: BaseScene.create: hello`);
 
-        this.game.events.on('hidden', () => {
+        // Pause while the page is hidden. Game-level events outlive this scene, so the handlers are
+        // removed again in shutdown() - otherwise every scene the game ever ran kept reacting.
+        this.onGameHidden = () => {
             console.log('Game lost focus');
-            this.socket.emit('consolelog', 'WakeLock:: game hidden - releasing');
             // Pause game, mute audio, etc.
             this.scene.pause();
             // Add overlay to highlight that game can no longer be controlled
             this.overlay = this.add.rectangle(0, 0, this.scale.width, this.scale.height, 0x000000, 0.1);
-            this.releaseWakeLock();
-        });
-
-        this.game.events.on('visible', () => {
+        };
+        this.onGameVisible = () => {
             console.log('Game gained focus');
-            this.socket.emit('consolelog', 'WakeLock:: game visible - trying immediate request, then arming gesture fallback');
             // Resume game, unmute audio, etc.
             this.scene.resume();
             // Remove the overlay if it exists
@@ -174,15 +172,9 @@ export abstract class BaseScene extends Phaser.Scene {
                 this.overlay.destroy();
                 this.overlay = null;
             }
-            // Try immediately first - succeeds without a fresh gesture on some browsers (e.g.
-            // desktop/Android Chrome). If it silently fails (iOS Safari requires transient user
-            // activation), the armed fallback below catches it on the player's next tap instead
-            // of leaving the screen able to sleep for the rest of the game.
-            this.requestWakeLock();
-            if (!__DEV__) {
-                this.armWakeLockOnNextGesture();
-            }
-        });
+        };
+        this.game.events.on('hidden', this.onGameHidden);
+        this.game.events.on('visible', this.onGameVisible);
 
         if (!this.backgroundContainer) {
             this.backgroundContainer = this.add.container(0, 0);
@@ -201,18 +193,10 @@ export abstract class BaseScene extends Phaser.Scene {
             this.add.existing(this.topContainer);
         }
 
-        // Especially on Apple devices we need to request wakelock only on user interaction.
-        // We MUST use native DOM events here. Phaser's synthetic pointer events often lose the 
-        // "transient user activation" token that iOS Safari strictly requires for permission APIs.
-        if (__DEV__) {
-            // Don't add wake lock or fullscreen - leave for production use only
-        } else {
-            // Playtesting going fullscreen not so useful
-            // If playing on a laptop user wants to be able to switch tabs easily
-            // On phones its only marginally useful - maybe just ignore...
-            // this.requestFullscreenPortrait();
-            this.armWakeLockOnNextGesture();
-        }
+        // Wake lock is handled page-wide by src/utils/wakeLock.ts (not per scene).
+        // Fullscreen: playtesting showed it's not so useful (laptop hosts want to switch tabs; only
+        // marginal on phones) - left off.
+        // this.requestFullscreenPortrait();
 
         // Max debugging of all input events
         // This is VERY noisy so use with caution
@@ -670,86 +654,9 @@ export abstract class BaseScene extends Phaser.Scene {
 
 
 
-    // Arms a listener that requests the wake lock on the player's next tap/click. The Wake Lock
-    // API requires a fresh user gesture to succeed on many browsers (iOS Safari especially -
-    // confirmed in practice by "Permission was denied" failures there) - this is what lets it
-    // actually reacquire after being released (e.g. on visibilitychange), instead of only ever
-    // working once at scene start.
-    private wakeLockGestureArmed = false;
-    private armWakeLockOnNextGesture(): void {
-        if (this.wakeLockGestureArmed) {
-            this.socket.emit('consolelog', 'WakeLock:: already armed, skipping re-arm');
-            return;
-        }
-        this.wakeLockGestureArmed = true;
-        this.socket.emit('consolelog', 'WakeLock:: armed gesture fallback listener');
-        const reacquire = async () => {
-            this.socket.emit('consolelog', 'WakeLock:: gesture fired, attempting reacquire');
-            // iOS/iPadOS Safari doesn't reliably grant transient activation on the very first
-            // gesture after a visibility change (documented WebKit quirk - the first touch after
-            // regaining focus often doesn't carry it, a later one usually does) - only disarm
-            // once a request actually succeeds, so a failed attempt leaves the listener live for
-            // the player's next tap to retry, rather than giving up after one failed shot.
-            await this.requestWakeLock();
-            if (BaseScene.wakeLock !== null) {
-                this.socket.emit('consolelog', 'WakeLock:: reacquire succeeded, disarming gesture fallback');
-                this.wakeLockGestureArmed = false;
-                this.game.canvas.removeEventListener('click', reacquire);
-                this.game.canvas.removeEventListener('touchend', reacquire);
-            } else {
-                this.socket.emit('consolelog', 'WakeLock:: reacquire failed, staying armed for next gesture');
-            }
-        };
-        this.game.canvas.addEventListener('click', reacquire);
-        this.game.canvas.addEventListener('touchend', reacquire);
-    }
-
-    private async requestWakeLock(): Promise<void> {
-
-        this.socket.emit('consolelog', `WakeLock:: requestWakeLock() called - currentlyHeld=${BaseScene.wakeLock !== null}`);
-
-        // Log if wake lock is available
-        if (!('wakeLock' in navigator)) {
-            console.log('Wake lock API not supported on this device');
-            this.socket.emit('consolelog', `Wake lock API not supported: ${this.getDeviceType()} : ${window.isSecureContext}`);
-            journal('wakelock', { result: 'unsupported' });
-            return;
-        }
-        if (BaseScene.wakeLock === null && 'wakeLock' in navigator) {
-            try {
-                BaseScene.wakeLock = await navigator.wakeLock.request('screen');
-                console.log('Wake lock activated');
-                this.socket.emit('consolelog', `Wake lock active: ${this.getDeviceType()}`);
-                journal('wakelock', { result: 'granted' });
-                // The browser can also release it on its own (e.g. when the page is hidden) - record that too
-                BaseScene.wakeLock?.addEventListener?.('release', () => journal('wakelock', { result: 'released' }));
-            } catch (err: any) {
-                console.error('Wake lock request failed:', err);
-                journal('wakelock', { result: 'failed', error: `${err?.name || ''} ${err?.message || err}`.slice(0, 120) });
-                // err.message alone tends to be a generic "Permission was denied" on WebKit
-                // regardless of the specific cause - log the state that actually distinguishes
-                // the remaining candidates (insecure context, document not yet visible, standalone
-                // PWA vs normal tab) instead of guessing blind on the next failure.
-                this.socket.emit('consolelog', `Wake lock failed: ${err?.name || ''} ${err?.message || err} | secureContext=${window.isSecureContext} visibilityState=${document.visibilityState} standalone=${(navigator as any).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches}`);
-            }
-        } else {
-            this.socket.emit('consolelog', 'WakeLock:: requestWakeLock() no-op, already held');
-        }
-    }
-
-    private async releaseWakeLock(): Promise<void> {
-        this.socket.emit('consolelog', `WakeLock:: releaseWakeLock() called - currentlyHeld=${BaseScene.wakeLock !== null}`);
-        if (BaseScene.wakeLock !== null) {
-            try {
-                await BaseScene.wakeLock.release();
-                BaseScene.wakeLock = null;
-                console.log('Wake lock released');
-                this.socket.emit('consolelog', `Wake lock released: ${this.getDeviceType()}`);
-            } catch (err: any) {
-                console.error('Wake lock release failed:', err);
-            }
-        }
-    }
+    // Wake lock: no longer handled per scene - see src/utils/wakeLock.ts (installed once per page by
+    // SocketManagerPlugin). The per-scene version released the lock on every scene change without
+    // ever asking for it again.
 
     private requestFullscreenPortrait(): void {
 
@@ -845,12 +752,9 @@ export abstract class BaseScene extends Phaser.Scene {
             this.trackedListeners = [];
         }
 
-        // Release wake lock if it exists
-        if (BaseScene.wakeLock && typeof BaseScene.wakeLock.release === 'function') {
-            BaseScene.wakeLock.release()
-                .then(() => console.log('Wake lock released on scene shutdown'))
-                .catch((err: any) => console.error('Error releasing wake lock:', err));
-        }
+        // Stop reacting to page hide/show (registered in create)
+        if (this.onGameHidden) this.game.events.off('hidden', this.onGameHidden);
+        if (this.onGameVisible) this.game.events.off('visible', this.onGameVisible);
 
         // Call the child scene shutdown method to allow them to clean up
         this.sceneShutdown();

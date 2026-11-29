@@ -9,6 +9,11 @@ export default function createSocketServer(server) {
 	const io = new Server(server, {
 		transports: ['websocket', 'polling'],
 		allowEIO3: true, // If you are using Engine.IO v3 clients
+		// Heartbeat: detect a dead connection in at most ~18s (pingInterval + pingTimeout) instead of the
+		// default ~45s (25s + 20s). Until a dead socket is detected, everything sent to it is silently lost
+		// and the host shows a stale "connected" player; once detected, reconnect + resync repair it.
+		pingInterval: 10000,
+		pingTimeout: 8000,
 		cors: {
 			origin: process.env.NODE_ENV === 'production'
 				? ['https://admin.socket.io']

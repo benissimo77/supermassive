@@ -393,6 +393,13 @@ class Room {
 			callback(reply);
 		});
 
+		// client:probe
+		// "Are you still there?" from a client whose page just came back (see socketManager.installWakeProbe) -
+		// just ack; a client that gets no ack in time knows its connection is dead and reconnects at once.
+		socket.on('client:probe', (callback) => {
+			if (typeof callback === 'function') callback();
+		});
+
 		// client:journal
 		// The client's own record of page/network/socket lifecycle (visibility, freeze/resume, online/offline,
 		// disconnect reasons as the client saw them, main-thread stalls, wake lock) - see src/utils/connectionJournal.ts.

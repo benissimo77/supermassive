@@ -5,6 +5,7 @@ import { QuestionFactory } from "./questions/QuestionFactory";
 import { PlayerBaseQuestion } from "./questions/PlayerBaseQuestion";
 
 import { PlayerConfig, PhaserPlayer } from "./PhaserPlayer";
+import { ConnectionLED } from 'src/ui/ConnectionLED';
 
 
 export class QuizPlayScene extends BaseScene {
@@ -34,6 +35,7 @@ export class QuizPlayScene extends BaseScene {
     private onConnectSendReady: () => void;
     // Which server screen we are showing (see applySync) - null until the first screen arrives
     private lastScreenKey: string | null = null;
+    private connectionLED: ConnectionLED | null = null;
 
     // Shared UI elements
     private waitingPanel: Phaser.GameObjects.Container;
@@ -136,7 +138,17 @@ export class QuizPlayScene extends BaseScene {
 
         this.onConnectSendReady = sendReady;
         this.socket.on('connect', this.onConnectSendReady);
-        sendReady();
+        // If not connected yet, the 'connect' listener above sends it - sending here too would just
+        // duplicate it (socket.io buffers the early emit and flushes it on connect)
+        if (this.socket.connected) {
+            sendReady();
+        }
+
+        // Connection status light, top-right corner (fixed size; positioned in render)
+        this.connectionLED = new ConnectionLED(this, this.socket, 18);
+        this.add.existing(this.connectionLED);
+        this.topContainer.add(this.connectionLED);
+        this.render();
 
         // Setup socket listeners
         this.setupSocketListeners();
@@ -898,6 +910,7 @@ export class QuizPlayScene extends BaseScene {
         // Called from BaseScene when the screen is resized.
         // Every screen method (re)assigns currentLayout when it becomes active, so this just
         // re-runs whichever one is currently showing. null is a safe transient state.
+        this.connectionLED?.setPosition(1880, this.getY(40));
         this.currentLayout?.();
     }
 

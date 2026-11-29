@@ -18,6 +18,7 @@ import { BeatManager } from 'src/utils/BeatManager';
 import { GameObjects } from 'phaser';
 import { LobbyHUD } from 'src/ui/LobbyHUD';
 import { preloadSharedHostAssets } from 'src/utils/sharedHostAssets';
+import { ConnectionLED } from 'src/ui/ConnectionLED';
 
 export class QuizHostScene extends BaseScene {
 
@@ -66,6 +67,7 @@ export class QuizHostScene extends BaseScene {
     // into every screen event), and who has answered the current question - kept per question so pops
     // can be (re)applied once the question's own setup has finished, since that setup resets every avatar.
     private lastScreenKey: string | null = null;
+    private connectionLED: ConnectionLED | null = null;
     private answeredKey: string = '';
     private answeredSet: Set<string> = new Set();
     private questionReady: boolean = false;
@@ -191,6 +193,11 @@ export class QuizHostScene extends BaseScene {
             console.log('Settings icon clicked');
             this.soundSettings.toggle();
         });
+
+        // Connection status light, top-right corner (positioned in render)
+        this.connectionLED = new ConnectionLED(this, this.socket, 9);
+        this.add.existing(this.connectionLED);
+        this.topContainer.add(this.connectionLED);
 
         // Ensure initial layout is correct before starting bootstrap
         this.render();
@@ -735,6 +742,13 @@ export class QuizHostScene extends BaseScene {
             return;
         }
 
+        // Offline: don't send. socket.io would buffer the presses and replay them all on reconnect -
+        // three impatient "next" presses would skip three screens. Flash the LED to show why nothing happened.
+        if (!this.socket.connected) {
+            this.connectionLED?.flash();
+            return;
+        }
+
         // Debounce key presses to prevent rapid firing
         const currentTime: number = Date.now();
         if (currentTime - this.lastKeyTime < 300) {
@@ -999,6 +1013,11 @@ export class QuizHostScene extends BaseScene {
             .setOrigin(0.5)
             .setInteractive({ useHandCursor: true })
             .on('pointerdown', () => {
+                // Same offline guard as handleKeyDown
+                if (!this.socket.connected) {
+                    this.connectionLED?.flash();
+                    return;
+                }
                 this.socket.emit('host:keypress', { key: 'ArrowRight' });
                 this.flyQuestionOut('ArrowRight');
             })
@@ -1738,6 +1757,8 @@ export class QuizHostScene extends BaseScene {
     render(): void {
         // Called from BaseScene when the screen is resized
         console.log('QuizHostScene:: render: updating layout for new size');
+
+        this.connectionLED?.setPosition(1900, this.getY(20));
 
         if (this.background) {
             this.background.setDisplaySize(1920, this.getY(1080));

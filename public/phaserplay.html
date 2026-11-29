@@ -87,7 +87,8 @@
     <script>eruda.init();</script>
  -->
     
-    <script src="/socket.io/socket.io.js"></script>
+    <!-- No /socket.io/socket.io.js here: the game bundle includes its own socket.io client (socketManager.ts),
+         so that 154KB unminified script was downloaded on every load and never used -->
     <script src="https://cdn.jsdelivr.net/npm/phaser@4.1.0/dist/phaser.min.js"></script>
     <script src="/modules/phaser.play.min.js"></script>
 </body>

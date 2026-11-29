@@ -4,7 +4,18 @@ import alias from '@rollup/plugin-alias';
 import { nodeResolve } from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
 import replace from '@rollup/plugin-replace';
+import terser from '@rollup/plugin-terser';
 import path from 'path';
+
+// ONE config for both builds, so they can't drift apart (the old rollup.config.prod.js had silently
+// fallen behind - it lacked the esbuild/resolveId fix below).
+//   dev (watcher):  rollup -c rollup.config.dev.js -w                          -> public/modules, readable, __DEV__ = true
+//   production:     rollup -c rollup.config.dev.js --environment BUILD:production -> dist/modules, minified, __DEV__ = false
+// Production goes to dist/ so it never overwrites the watcher's files (see the deploy:modules scripts).
+const PROD = process.env.BUILD === 'production';
+const OUT_DIR = PROD ? 'dist/modules' : 'public/modules';
+const DEV_FLAG = PROD ? 'false' : 'true';
+const minify = () => PROD ? [terser()] : [];
 
 // Transpile-only (no type-checking) TypeScript handling. Type errors are caught separately
 // via `tsc --noEmit`, which the build has never gated on anyway (noEmitOnError: false in
@@ -58,7 +69,7 @@ export default [
         input: 'src/AppQuizHost.ts',
         treeshake: true,
         output: {
-            file: 'public/modules/quiz-host.min.js',
+            file: `${OUT_DIR}/quiz-host.min.js`,
             format: 'iife',
             sourcemap: true,
             globals: {
@@ -70,7 +81,7 @@ export default [
         plugins: [
             replace({
                 preventAssignment: true,
-                '__DEV__': 'true'
+                '__DEV__': DEV_FLAG
             }),
             srcAlias(),
             nodeResolve({
@@ -79,7 +90,8 @@ export default [
                 extensions: ['.js', '.ts']
             }),
             esbuild({ ...esbuildOptionsBase }),
-            commonjs()
+            commonjs(),
+            ...minify()
         ]
     },
 
@@ -87,7 +99,7 @@ export default [
         input: 'src/AppThreeHost.ts',
         treeshake: true,
         output: {
-            file: 'public/modules/three-host.min.js',
+            file: `${OUT_DIR}/three-host.min.js`,
             format: 'iife',
             sourcemap: true,
             globals: {
@@ -99,7 +111,7 @@ export default [
         plugins: [
             replace({
                 preventAssignment: true,
-                '__DEV__': 'true'
+                '__DEV__': DEV_FLAG
             }),
             srcAlias(),
             nodeResolve({
@@ -108,7 +120,8 @@ export default [
                 extensions: ['.js', '.ts']
             }),
             esbuild({ ...esbuildOptionsBase }),
-            commonjs()
+            commonjs(),
+            ...minify()
         ]
     },
 
@@ -118,7 +131,7 @@ export default [
         output: [
             {
                 // Keep the same output path for AppPlay
-                file: "public/modules/phaser.play.min.js",
+                file: `${OUT_DIR}/phaser.play.min.js`,
                 format: "iife",
                 sourcemap: true,
                 globals: {
@@ -138,8 +151,9 @@ export default [
             commonjs(),
             replace({
                 preventAssignment: true,
-                '__DEV__': 'true'
+                '__DEV__': DEV_FLAG
             }),
+            ...minify()
         ],
         external: ['io', 'phaser']
     },
@@ -148,7 +162,7 @@ export default [
         input: 'src/AppAdmin.ts',
         treeshake: true,
         output: {
-            file: 'public/modules/phaser.admin.min.js',
+            file: `${OUT_DIR}/phaser.admin.min.js`,
             format: 'iife',
             sourcemap: true,
             globals: {
@@ -160,7 +174,7 @@ export default [
         plugins: [
             replace({
                 preventAssignment: true,
-                '__DEV__': 'true'
+                '__DEV__': DEV_FLAG
             }),
             srcAlias(),
             nodeResolve({
@@ -169,7 +183,8 @@ export default [
                 extensions: ['.js', '.ts']
             }),
             esbuild({ ...esbuildOptionsBase }),
-            commonjs()
+            commonjs(),
+            ...minify()
         ]
     }
 ]

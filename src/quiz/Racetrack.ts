@@ -145,7 +145,9 @@ export class Racetrack extends Phaser.GameObjects.Container {
 
         console.log('Racetrack::updateScores:', scores);
 
-        const playerConfigs = this.scene.getPlayerConfigsAsArray();
+        // Only players that actually have an avatar on screen - one missing avatar used to throw here,
+        // leaving the racetrack shown with no players on it
+        const playerConfigs = this.scene.getPlayerConfigsAsArray().filter(c => this.scene.getPlayerBySessionID(c.sessionID));
         const players = playerConfigs.map(c => this.scene.getPlayerBySessionID(c.sessionID) as PhaserPlayer);
 
         // Update streaks BEFORE creating the racetrack timeline so it knows who is on a heater

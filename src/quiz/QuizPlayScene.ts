@@ -35,6 +35,8 @@ export class QuizPlayScene extends BaseScene {
     private onConnectSendReady: () => void;
     // Which server screen we are showing (see applySync) - null until the first screen arrives
     private lastScreenKey: string | null = null;
+    // The player's answer to the current question until the server has accepted/rejected it (see sendPendingAnswer)
+    private pendingAnswer: any = null;
     private connectionLED: ConnectionLED | null = null;
 
     // Shared UI elements
@@ -134,6 +136,9 @@ export class QuizPlayScene extends BaseScene {
                     this.animatePlayer(this.phaserPlayer);
                 }
             });
+            // An answer given while offline (or whose verdict never came back) goes now - after player:ready,
+            // so the server has re-attached this socket to the player first
+            this.sendPendingAnswer();
         };
 
         this.onConnectSendReady = sendReady;
@@ -191,6 +196,8 @@ export class QuizPlayScene extends BaseScene {
 
             this.currentQuestionNumber = question.questionNumber;
             this.hasAnswered = false;
+            // Any answer still waiting for a verdict belonged to an earlier question - drop it
+            this.pendingAnswer = null;
 
             this.tweens.killAll();
             this.tweens.add({
@@ -278,22 +285,9 @@ export class QuizPlayScene extends BaseScene {
                     answerTime: Date.now() - receivedTime - displayTime,
                     questionNumber: this.currentQuestionNumber
                 };
-                // Deliberately minimal: one retry on a missing ack, not a robust queue/backoff -
-                // Socket.io's own buffer-and-flush-on-reconnect (plus connectionStateRecovery)
-                // already covers the more common "briefly disconnected at submit time" case;
-                // this only needs to catch "ack lost but connection fine".
-                const sendResponse = (isRetry: boolean) => {
-                    this.socket.timeout(4000).emit('client:response', responsePayload, (err: any) => {
-                        if (!err) return;
-                        if (!isRetry) {
-                            console.warn('QuizPlayScene:: client:response not acknowledged, retrying once:', err);
-                            sendResponse(true);
-                        } else {
-                            console.warn('QuizPlayScene:: client:response retry also not acknowledged, giving up:', err);
-                        }
-                    });
-                };
-                sendResponse(false);
+                // Held until the server gives its verdict - sent now if connected, else on reconnect
+                this.pendingAnswer = responsePayload;
+                this.sendPendingAnswer();
 
                 // The question is now playing its own submit-feedback animation (see
                 // PlayerBaseQuestion.playSubmitAnimation) - stop resizing it, since renderPlayer()
@@ -367,8 +361,16 @@ export class QuizPlayScene extends BaseScene {
         const screen = sync.screen;
 
         // Already showing exactly this screen (eg a brief reconnect mid-question) - leave it alone,
-        // so a half-typed or half-dragged answer is kept
-        if (screen.key === this.lastScreenKey) return;
+        // so a half-typed or half-dragged answer is kept...
+        if (screen.key === this.lastScreenKey) {
+            // ...UNLESS we show "Answer submitted!" but the server has no answer from us and none is on its
+            // way (it was lost somehow) - never leave a player stuck believing they answered: rebuild the
+            // question so they can answer again.
+            const answerLost = screen.event === 'server:question' && !sync.answered && this.hasAnswered && !this.pendingAnswer;
+            if (!answerLost) return;
+            console.warn('QuizPlayScene:: applySync - server has no answer from us, re-asking the question');
+            this.currentQuestionNumber = -1;
+        }
         this.lastScreenKey = screen.key;
 
         // The server already has this player's answer for the current question - show that, never
@@ -529,6 +531,46 @@ export class QuizPlayScene extends BaseScene {
             if (this.phaserPlayer) this.phaserPlayer.setScale(this.getUIScaleFactor());
         };
         this.currentLayout();
+    }
+
+    // sendPendingAnswer
+    // Deliver the player's answer and get the server's verdict. The answer stays pending until the server
+    // has replied (accepted or rejected): nothing is sent while offline, and it is re-sent on every reconnect
+    // (see sendReady). We deliberately do NOT rely on socket.io's own offline buffer: when an ack with a
+    // timeout expires, socket.io DELETES the still-buffered message - which silently lost answers given
+    // during an outage longer than a few seconds, while the screen said "Answer submitted!".
+    private sendPendingAnswer(): void {
+        const payload = this.pendingAnswer;
+        if (!payload || !this.socket.connected) return;
+        this.socket.timeout(5000).emit('client:response', payload, (err: any, result: any) => {
+            // Superseded (a newer question arrived) or already settled by an earlier send
+            if (this.pendingAnswer !== payload) return;
+            if (err) {
+                // No verdict (connection died mid-send or the ack was lost): try again while connected,
+                // otherwise the next reconnect re-sends it. Re-sending is harmless - the server just
+                // records the same answer again.
+                if (this.socket.connected) this.sendPendingAnswer();
+                return;
+            }
+            this.pendingAnswer = null;
+            // The server says whether the answer COUNTS. 'closed' = the question ended before it arrived
+            // (eg given while offline) - don't leave the player believing it was submitted.
+            // (Only if we haven't moved on to a newer question since - endquestion sets -1.)
+            const stillRelevant = this.currentQuestionNumber === payload.questionNumber ||
+                this.currentQuestionNumber === -1;
+            if (result && result.accepted === false && result.reason === 'closed' && stillRelevant) {
+                this.onAnswerTooLate();
+            }
+        });
+    }
+
+    // onAnswerTooLate - the server rejected our answer because the question had already closed.
+    // Let any submit animation finish (it would otherwise land on "Answer submitted!"), then say so.
+    private onAnswerTooLate(): void {
+        console.log('QuizPlayScene:: answer arrived after the question closed');
+        this.hasAnswered = false;
+        this.currentQuestion?.finishPendingAnimation();
+        this.showTimesUp();
     }
 
     // Shown when server:endquestion arrives and the local player never submitted an answer -

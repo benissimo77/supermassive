@@ -321,8 +321,19 @@ export class QuizHostScene extends BaseScene {
         //    normal event handler (exactly as if the event had just arrived)
         if (sync.screen && sync.screen.key !== this.lastScreenKey) {
             this.lastScreenKey = sync.screen.key;
-            console.log('QuizHostScene:: applySync replaying screen:', sync.screen.event, sync.screen.key);
-            this.socket.listeners(sync.screen.event).forEach((handler: any) => handler(sync.screen.data));
+            const screen = sync.screen;
+            const replay = () => {
+                console.log('QuizHostScene:: applySync replaying screen:', screen.event, screen.key);
+                this.socket.listeners(screen.event).forEach((handler: any) => handler(screen.data));
+            };
+            // After a page refresh every avatar was only just created and is still loading its image
+            // (PhaserPlayer finishes building itself on the loader's 'complete') - screens that animate
+            // the avatars (racetrack, podium) need them fully built, so wait for that first
+            if (this.load.isLoading()) {
+                this.load.once(Phaser.Loader.Events.COMPLETE, replay);
+            } else {
+                replay();
+            }
         }
 
         // 3. Answers: pop every avatar that has answered (including any whose questionanswered we missed)
@@ -1178,7 +1189,8 @@ export class QuizHostScene extends BaseScene {
         tl.add(this.racetrack.flyIn(this.getY(640)), "<");
 
         // Tweens the players in the racetrack container to starting position
-        tl.add(this.racetrack.movePlayersToTrack(this.getPlayerConfigsAsArray()), "<");
+        // (only players with an avatar - see Racetrack.updateScores)
+        tl.add(this.racetrack.movePlayersToTrack(this.getPlayerConfigsAsArray().filter(pc => this.getPlayerBySessionID(pc.sessionID))), "<");
 
         // ... and update/animate to their new scores
         tl.add(this.racetrack.updateScores(scores));
@@ -1652,6 +1664,8 @@ export class QuizHostScene extends BaseScene {
         const graphics = this.add.graphics();
         this.mainContainer.add(graphics);
         this.podiums.push(graphics);
+        // Players stand ON the podium - keep their container above the podiums just added after it
+        this.mainContainer.bringToTop(this.playerContainer);
 
         const depth = width / 4;
         

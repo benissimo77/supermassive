@@ -277,7 +277,9 @@ export class ThreePlayScene extends BaseScene {
                 }
             };
 
-            callback(deviceInfo);
+            if (typeof callback === 'function') {
+                callback(deviceInfo);
+            }
 
             // Make sure it's added to the scene
             this.add.existing(this.currentQuestion);

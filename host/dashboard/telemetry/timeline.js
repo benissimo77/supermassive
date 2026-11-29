@@ -45,6 +45,7 @@ function isProblem(row) {
         return row.kind === 'drop' || row.kind === 'disconnect';
     }
     switch (row.kind) {
+        case 'js:error':
         case 'socket:disconnect':
         case 'socket:connect_error':
         case 'stall':

@@ -106,6 +106,17 @@ export function installConnectionJournal(socket: Socket): void {
     window.addEventListener('focus', () => journal('page:focus'));
     window.addEventListener('blur', () => journal('page:blur'));
 
+    // Uncaught JavaScript errors - a screen that silently fails to draw (eg a replayed screen throwing
+    // half-way) otherwise leaves no trace at all
+    window.addEventListener('error', (e) => journal('js:error', {
+        message: String(e.message).slice(0, 200),
+        at: `${String(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno}`
+    }));
+    window.addEventListener('unhandledrejection', (e: PromiseRejectionEvent) => journal('js:error', {
+        message: String((e.reason && (e.reason.stack || e.reason.message)) || e.reason).slice(0, 200),
+        at: 'promise'
+    }));
+
     // Socket lifecycle, as the client sees it
     socket.on('connect', () => {
         journal('socket:connect', {

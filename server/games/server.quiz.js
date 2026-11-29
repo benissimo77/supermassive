@@ -888,7 +888,13 @@ export default class Quiz extends Game {
 		console.log('collectAnwers:', this.question, playerQuestion);
 		const responseHandler = (socket, response) => {
 			console.log('quiz.responseHandler:', socket.id, response);
-			const player = this.room.getPlayerBySocketID(socket.id);
+			// Normally found by socket - but an answer sent from a socket the room no longer has on record
+			// (eg a second/older tab, or a race with a reconnect) still belongs to this session's player
+			const player = this.room.getPlayerBySocketID(socket.id) ||
+				this.room.getPlayerBySessionID(socket.request?.sessionID);
+			if (!player) {
+				return { accepted: false, reason: 'unknown-player' };
+			}
 			if (player) {
 				// Clean once, at the point of entry, so every later use (host display, player-facing broadcasts,
 				// stored PlayerResult analysis, telemetry) inherits safe data. Non-string answers (numbers/booleans/coords) pass through untouched.
@@ -909,7 +915,7 @@ export default class Quiz extends Game {
 							answer: cleanAnswer
 						});
 					}
-					return;
+					return { accepted: false, reason: 'stale' };
 				}
 
 				this.question.responses[player.sessionID] = {
@@ -930,6 +936,7 @@ export default class Quiz extends Game {
 				}
 			}
 			console.log('quiz.responseHandler:', this.question);
+			return { accepted: true };
 		}
 		const strategy = {
 			responseHandler: responseHandler,

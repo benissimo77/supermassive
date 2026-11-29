@@ -304,14 +304,19 @@ class Room {
 
 		socket.on('client:response', (response, callback) => {
 			console.log('client:response :', socket.id, response);
+			// The ack tells the client whether its answer actually COUNTS, not just that it arrived:
+			// { accepted: true } or { accepted: false, reason }. No handler registered means no question is
+			// collecting answers (eg it closed while this answer sat in an offline phone's send buffer).
+			// Handlers that return nothing (older games) are treated as accepted, as before.
+			let result = { accepted: false, reason: 'closed' };
 			if (this.clientResponseHandler) {
-				this.clientResponseHandler(socket, response);
+				result = this.clientResponseHandler(socket, response) || { accepted: true };
 			}
-			// Ack unconditionally here - whether the game layer accepted or rejected the
-			// response (e.g. a stale question number, see server.quiz.js) is its own concern;
-			// this just confirms the message was received, so the client's retry loop can stop.
+			if (result.accepted === false) {
+				this.logEvent('drop', 'client:response', this.getSessionIDBySocketID(socket.id), response, socket, { rejected: result.reason });
+			}
 			if (callback && typeof callback === 'function') {
-				callback({ received: true });
+				callback({ received: true, ...result });
 			}
 		})
 
@@ -888,7 +893,10 @@ class Room {
 				callback(response);
 			}
 		};
-		
+		// Only ask for an ack when the caller actually wants one. Attaching one to every emit made each
+		// socket hold a pending ack per message that no client handler ever answered.
+		const emitArgs = typeof callback === 'function' ? [data, wrappedCallback] : [data];
+
 		// A disconnected host is removed from this.hosts, so with no host at all the event goes nowhere -
 		// journal that too (it's exactly the "host missed it" case the host resync has to repair)
 		if (this.hosts.length === 0) {
@@ -899,7 +907,7 @@ class Room {
 		this.hosts.forEach(host => {
 			const hostSocket = this.getSocket(host.socketID);
 			if (hostSocket) {
-				hostSocket.emit(event, data, wrappedCallback);
+				hostSocket.emit(event, ...emitArgs);
 			} else {
 				this.logEvent('drop', event, host.sessionID, data, null);
 			}
@@ -923,17 +931,19 @@ class Room {
 				callback(response);
 			}
 		};
+		// Only ask for an ack when the caller actually wants one (see emitToHosts)
+		const emitArgs = typeof callback === 'function' ? [data, wrappedCallback] : [data];
 		for (let i = 0; i < players.length; i++) {
 			const playerSocket = this.getSocket(players[i]);
 			if (playerSocket) {
-				playerSocket.emit(event, data, wrappedCallback);
+				playerSocket.emit(event, ...emitArgs);
 			} else {
 				console.error(`Cannot emit to player - socket ${players[i]} not found - trying sessionID`);
 				const player = this.players.find(p => p.socketID === players[i] || p.sessionID === players[i]);
 				if (player) {
 					const playerSocketBySession = this.getSocket(player.socketID);
 					if (playerSocketBySession) {
-						playerSocketBySession.emit(event, data, wrappedCallback);
+						playerSocketBySession.emit(event, ...emitArgs);
 					} else {
 						console.error(`Cannot emit to player ${player.name} - socket ${player.socketID} not found`);
 						this.logEvent('drop', event, player.sessionID, data, null);

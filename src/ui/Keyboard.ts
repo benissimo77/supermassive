@@ -1,4 +1,4 @@
-import { NineSliceButton } from "./NineSliceButton";
+import { StyledButton } from "./StyledButton";
 import { BaseScene } from "src/BaseScene";
 
 /**
@@ -21,7 +21,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
 
     declare public scene: BaseScene;
     private answerText: Phaser.GameObjects.Text;
-    private keys: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private keys: Map<string, StyledButton> = new Map<string, StyledButton>();
 
     constructor(scene: BaseScene) {
         super(scene);
@@ -88,7 +88,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
             const rowStartX = rowOffset + buttonSize / 2;
 
             row.split('').forEach((char, charIndex) => {
-                const button = new NineSliceButton(this.scene, char, { fontFamily: 'Verdana', strokeThickness: 0 });
+                const button = new StyledButton(this.scene, { text: char, textStyle: { fontFamily: 'Verdana', strokeThickness: 0 } });
                 button.setButtonSize(buttonSize, buttonSize);
                 button.setPosition(
                     rowStartX + charIndex * (buttonSize + keyPadding),
@@ -103,7 +103,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
         const numberRowOffset = - numberRowWidth / 2;
         const numberRowStartX = numberRowOffset;
 
-        const deleteButton = new NineSliceButton(this.scene, 'DEL', { fontFamily: 'Verdana', color: '#ffffff' });
+        const deleteButton = new StyledButton(this.scene, { text: 'DEL', textStyle: { fontFamily: 'Verdana', color: '#ffffff' } });
         deleteButton.setButtonSize(deleteButtonWidth, deleteButtonHeight);
         deleteButton.setPosition(
             numberRowStartX + keyboardRows[0].length * (buttonSize + keyPadding) + deleteButtonWidth / 2,
@@ -113,7 +113,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
         this.add(deleteButton);
 
         // SPACE button (wide, bottom row)
-        const spaceButton = new NineSliceButton(this.scene, 'SPACE', { fontFamily: 'Verdana' });
+        const spaceButton = new StyledButton(this.scene, { text: 'SPACE', textStyle: { fontFamily: 'Verdana' } });
         spaceButton.setButtonSize(buttonSize * 8, buttonSize);
         spaceButton.setPosition(0, topPadding + keyboardRows.length * rowHeight);
         this.keys.set('SPACE', spaceButton);
@@ -124,7 +124,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
      * Make keyboard interactive (add click handlers)
      */
     public makeInteractive(): void {
-        this.keys.forEach((button: NineSliceButton, char: string) => {
+        this.keys.forEach((button: StyledButton, char: string) => {
             button.setInteractive({ useHandCuror: true });
             button.on('pointerup', () => {
                 if (char === 'DELETE') {
@@ -150,7 +150,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
      * Make keyboard non-interactive (remove click handlers)
      */
     public makeNonInteractive(): void {
-        this.keys.forEach((button: NineSliceButton) => {
+        this.keys.forEach((button: StyledButton) => {
             button.disableInteractive();
             button.removeAllListeners();
         });
@@ -171,7 +171,7 @@ export class Keyboard extends Phaser.GameObjects.Container {
         return this.answerText.getBounds().y + this.y;
     }
 
-    public getKeys(): Map<string, NineSliceButton> {
+    public getKeys(): Map<string, StyledButton> {
         return this.keys;
     }
 }

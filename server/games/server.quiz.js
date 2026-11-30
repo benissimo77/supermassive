@@ -228,6 +228,10 @@ class QuizStateMachine {
 	}
 
 	transitionTo(newState) {
+		// Players must always get the answer screen held back for the host's reveal, even if the host moves
+		// on before reporting the reveal finished (before this state's screen replaces it)
+		this.quiz.releasePlayerAnswer?.();
+
 		this.state = newState;
 		console.log(`Transitioning to state: ${newState}`);
 
@@ -706,8 +710,10 @@ export default class Quiz extends Game {
 				leftItems = leftItems || [];
 				rightItems = rightItems || [];
 
-				// The canonical 'answer' for matching remains the list of left item texts
-				const leftTexts = leftItems.map(li => li.text ?? '');
+				// The canonical 'answer' for matching is the list of left item keys: the text, or the image
+				// URL for an image-only item (must match itemKey() in src/quiz/questions/matchingItems.ts)
+				const asString = (value) => (typeof value === 'string' ? value.trim() : '');
+				const leftTexts = leftItems.map(li => asString(li?.text) || asString(li?.image));
 				question.answer = [...leftTexts];
 
 				// Shuffle only the LEFT items and keep rightItems intact
@@ -1006,6 +1012,8 @@ export default class Quiz extends Game {
 				} else if (response.action === 'nextRevealStep') {
 					// Simply relay the "step" request to all hosts
 					this.room.emitToHosts('server:hostaction', { action: 'nextRevealStep' });
+				} else if (response.action === 'revealComplete') {
+					this.releasePlayerAnswer();
 				}
 			}
 		});
@@ -1013,7 +1021,10 @@ export default class Quiz extends Game {
 		// Players only need the per-player scores for this question (QuizPlayScene.showAnswer picks out its own) -
 		// previously every player was sent the whole question including EVERY player's answer, twice.
 		// Draw questions have no score yet at this point (scored later by players/host) - empty scores.
-		this.setPlayerScreen('server:showanswer', this.question.type === 'draw' ? {} : { 'scores': scores });
+		// Held back until the host's reveal has played out: the players' show-answer screen plays a win/lose
+		// sound everyone hears, which would give the result away during a long reveal (ordering/matching).
+		// The host reports 'revealComplete'; moving on to the next state releases it anyway (transitionTo).
+		this.pendingPlayerAnswer = this.question.type === 'draw' ? {} : { 'scores': scores };
 
 		// Special case for draw questions - we show all answers on the host screen but send each player a different player's answer and get them to score it
 		if (this.question.type === 'draw') {
@@ -1022,6 +1033,14 @@ export default class Quiz extends Game {
 			// Scoring already done above for non-draw questions
 			console.log('showAnswer: updated responses with scores:', localQuestion.responses);
 		}
+	}
+
+	// Send players the show-answer screen held back by showAnswer (once - later calls do nothing)
+	releasePlayerAnswer() {
+		if (!this.pendingPlayerAnswer) return;
+		const payload = this.pendingPlayerAnswer;
+		this.pendingPlayerAnswer = null;
+		this.setPlayerScreen('server:showanswer', payload);
 	}
 
 	doesQuestionNeedMarking() {

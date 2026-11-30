@@ -1,11 +1,11 @@
 import { BaseScene } from "src/BaseScene";
 import { PlayerBaseQuestion } from "./PlayerBaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { MultipleChoiceQuestionData } from "./QuestionTypes";
 
 export default class PlayerMultipleChoiceQuestion extends PlayerBaseQuestion {
 
-    private buttons: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private buttons: Map<string, StyledButton> = new Map<string, StyledButton>();
     protected questionData: MultipleChoiceQuestionData;
 
     // Layout sizing tuning constants (see showAnswerContent), expressed directly against the
@@ -29,7 +29,7 @@ export default class PlayerMultipleChoiceQuestion extends PlayerBaseQuestion {
 
         console.log('PlayerMultipleChoiceQuestion::createAnswerUI:', this.questionData);
         this.questionData.optionsShuffled.forEach((option: string) => {
-            const newButton: NineSliceButton = new NineSliceButton(this.scene, option);
+            const newButton: StyledButton = new StyledButton(this.scene, { text: option });
 
             this.buttons.set(option, newButton);
             this.answerContainer.add(newButton);
@@ -74,10 +74,11 @@ export default class PlayerMultipleChoiceQuestion extends PlayerBaseQuestion {
         let uniformFontSize = Infinity;
         options.forEach((option: string, index: number) => {
 
-            const newButton: NineSliceButton | undefined = this.buttons.get(option);
+            const newButton: StyledButton | undefined = this.buttons.get(option);
             if (!newButton) return;
 
-            newButton.setButtonSize(buttonWidth, buttonHeight);
+            // Double size in portrait - corners and border too (see StyledButtonOptions.lineScale)
+            newButton.setLineScale(isPortrait ? 2 : 1).setButtonSize(buttonWidth, buttonHeight);
             uniformFontSize = Math.min(uniformFontSize, newButton.adjustTextSize(buttonHeight));
 
             const col = index % numColumns;
@@ -97,15 +98,17 @@ export default class PlayerMultipleChoiceQuestion extends PlayerBaseQuestion {
         this.buttons.forEach((button) => button.setTextSize(uniformFontSize));
     }
 
-    protected highlightAnswer(correctAnswer: string): void {
-
-        for (const [option, button] of this.buttons) {
-            button.setAlpha(0.5);
-            if (option === correctAnswer) {
-                button.setHighlight();
+    // The player's own pick stays in its selected look, the rest fade (the green highlight is kept for
+    // the correct answer)
+    private showChoice(choice: string): void {
+        this.buttons.forEach((button, option) => {
+            if (option === choice) {
+                button.setSelected();
                 this.answerContainer.bringToTop(button);
+            } else {
+                button.setAlpha(0.5);
             }
-        }
+        });
     }
 
     protected makeInteractive(): void {
@@ -116,8 +119,8 @@ export default class PlayerMultipleChoiceQuestion extends PlayerBaseQuestion {
             button.on('pointerup', () => {
                 this.makeNonInteractive();
                 this.submitAnswer(option);
-                this.highlightAnswer(option);
-                // 1s pause so the player can see their highlighted pick before it slides away
+                this.showChoice(option);
+                // 1s pause so the player can see their pick before it slides away
                 this.playSubmitAnimation(1.0);
             });
         });

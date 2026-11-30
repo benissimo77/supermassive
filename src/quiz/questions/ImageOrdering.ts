@@ -1,9 +1,9 @@
 import { gsap } from "gsap";
 import { BaseScene } from 'src/BaseScene';
-import { OrderMatchQuestionData } from "./QuestionTypes";
+import { ImageLabel, OrderMatchQuestionData } from "./QuestionTypes";
 import OrderingQuestion from './Ordering';
-import { ImageButton } from 'src/ui/ImageButton';
-import { SimpleButton } from "src/ui/SimpleButton";
+import { StyledButton } from 'src/ui/StyledButton';
+import { getMatchingItems, getOrderingItems, itemKey } from "./matchingItems";
 
 const BUTTONWIDTH = 360;
 const BUTTONHEIGHT = 360;
@@ -12,10 +12,10 @@ const BUTTONPADDING = 40;
 export default class ImageOrderingQuestion extends OrderingQuestion {
 
     // Only used for Host image grid
-    // We re-declare buttons since it is a map of ImageButtons not NineSliceButtons
-    // this.dropzones is still used as in Ordering to store the dropzones (nineslices)
+    // this.dropzones is still used as in Ordering to store the dropzones (square 'dropzone' StyledButtons here)
     // this.items is still used to store the items and this.labels to store the dropzone labels
-    protected buttons: Map<string, ImageButton> = new Map<string, ImageButton>();
+    protected buttons: Map<string, StyledButton> = new Map<string, StyledButton>();
+    private leftItems: ImageLabel[] = [];
 
     constructor(scene: BaseScene, data: OrderMatchQuestionData) {
         super(scene, data);
@@ -33,72 +33,40 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
     protected async createAnswerUI(): Promise<void> {
         console.log('ImageOrdering::createAnswerUI (Host Mode)');
 
-        // Extract items
-        if (this.questionData.type === 'ordering') {
-            this.items = ((this.questionData as any).itemsShuffled || []);
-        } else {
-            // Matching question - prefer leftItems/rightItems model
-            const q: any = this.questionData;
-            let leftItems = q.leftItemsShuffled || q.leftItems;
-            if (!Array.isArray(leftItems)) {
-                const pairs = q.pairsShuffled || q.pairs || [];
-                leftItems = pairs.map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-            }
-            this.items = (leftItems || []).map((li: any) => li && li.text ? li.text : '');
-        }
+        // Items: { text, image } each, identified by itemKey() (what answers hold).
+        // Dropzones: { text, image } each - for matching the right-hand items, in rightItems order (the
+        // same order as questionData.answer and the players' answers, which the reveal relies on); for
+        // ordering, empty apart from optional start/end labels.
+        const { left: leftItems, right: dropzoneItems } = this.questionData.type === 'ordering'
+            ? getOrderingItems(this.questionData)
+            : getMatchingItems(this.questionData);
+        this.leftItems = leftItems;
+        this.items = leftItems.map(itemKey);
+        this.labels = dropzoneItems.map((item) => item.text || '');
 
-        // Create buttons and allow ImageButton to handle its own loading completely!
-        this.items.forEach((item: string, index: number) => {
-            let url = '';
-            if (this.questionData.type === 'ordering') {
-                const originalIndex = (this.questionData as any).items?.indexOf(item) ?? -1;
-                url = (originalIndex >= 0 && (this.questionData as any).itemImages) ? (this.questionData as any).itemImages[originalIndex] : '';
-            } else {
-                const q: any = this.questionData;
-                const leftItems = q.leftItemsShuffled || q.leftItems || (q.pairsShuffled || q.pairs || []).map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-                url = leftItems[index] && leftItems[index].image ? leftItems[index].image : '';
-            }
-
-            // Protection against malformed JSON structs if url happens to be an object
-            if (url && typeof url === 'object') {
-                url = (url as any).url || (url as any).src || (url as any).href || '';
-            }
-            if (typeof url !== 'string') {
-                url = '';
-            }
-
-            const button = new ImageButton(this.scene, item, url);
+        leftItems.forEach((item, index) => {
+            const key = itemKey(item);
+            const button = new StyledButton(this.scene, { text: item.text, image: item.image, style: 'primary' });
             button.setData('index', index);
-            button.setData('item', item);
+            button.setData('item', key);
             button.setData('dropzone', null);
-            this.buttons.set(item, button);
-
+            this.buttons.set(key, button);
             this.answerContainer.add(button);
         });
 
-        this.labels = (((this.questionData as any).itemsShuffled) || []).map(() => ''); // Empty labels for middle dropzones
-        // For ordering questions, label first/last dropzones
-        if (this.questionData.extra) {
-            this.labels[0] = this.questionData.extra.startLabel || '';
-            this.labels[this.labels.length - 1] = this.questionData.extra.endLabel || '';
-        }
-
-        console.log('ImageOrderingQuestion::createAnswerUI: Items:', this.items, 'Labels:', this.labels);
-
-        // Create dropzones (NO positioning yet)
-        this.labels.forEach((label: string, index: number) => {
-            const dropzone = new SimpleButton(
-                this.scene,
-                label,
-                {},
-                'dropzone-square'
-            );
-            dropzone.setTint(0x0000C0);
+        // Dashed outline, colour from the 'dropzone' style
+        dropzoneItems.forEach((item, index) => {
+            const dropzone = new StyledButton(this.scene, { text: item.text, image: item.image, style: 'dropzone' });
             dropzone.setButtonSize(BUTTONWIDTH, BUTTONHEIGHT);
             dropzone.setData('index', index);
             this.dropzones.set(index, dropzone);
             this.answerContainer.add(dropzone);
         });
+    }
+
+    // Look up a left item from the key an answer holds
+    private itemFromKey(key: string): ImageLabel {
+        return this.leftItems.find((item) => itemKey(item) === key) || { text: key };
     }
 
     protected showAnswerContent(answerHeight: number): void {
@@ -110,13 +78,22 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
         const rows = Math.ceil(this.buttons.size / cols);
 
         // Calculate block bounds
-        const totalWidth = (cols * BUTTONWIDTH) + ((cols - 1) * BUTTONPADDING);
-        const totalHeight = (rows * BUTTONHEIGHT) + ((rows - 1) * BUTTONPADDING);
+        const gridWidth = (cols * BUTTONWIDTH) + ((cols - 1) * BUTTONPADDING);
+        const gridHeight = (rows * BUTTONHEIGHT) + ((rows - 1) * BUTTONPADDING);
+
+        // Matching: the targets ARE the question, so they must be visible while answering - a second grid,
+        // laid out exactly like the items, to the right of it. (Ordering keeps its dropzones off-screen
+        // until the reveal.)
+        const isMatching = this.questionData.type === 'matching';
+        const gridGap = 3 * BUTTONPADDING;
+        const totalWidth = isMatching ? 2 * gridWidth + gridGap : gridWidth;
+        const totalHeight = gridHeight;
 
         // Scale container to fit available height gracefully
         const availableHeight = this.scene.getY(answerHeight) - BUTTONPADDING;
         if (availableHeight > 0) {
-            const fitScale = availableHeight / totalHeight;
+            // Two grids side by side can be wider than the screen before they're too tall for it
+            const fitScale = Math.min(availableHeight / totalHeight, (1920 - 2 * BUTTONPADDING) / totalWidth);
             this.answerContainer.setScale(fitScale);
         } else {
             this.answerContainer.setScale(1);
@@ -141,13 +118,32 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
             button.setPosition(x, y);
         });
 
-        // Position dropzones off-screen to the right, y positions already calculated correctly so they can be easily slid on
+        // Matching: a grid matching the items' grid, to its right (see above). Ordering: a column off-screen
+        // to the right, at the y positions the reveal uses, so they can simply slide on.
         this.dropzones.forEach((dropzone, index) => {
-            const targetX = 1920 * 2;
-            const targetY = BUTTONPADDING / 2 + index * (BUTTONHEIGHT + BUTTONPADDING) + (BUTTONHEIGHT / 2);
-            dropzone.setPosition(targetX, targetY); // Positioned to the right of the grid
-            console.log('Positioning dropzone', index, 'at', dropzone.x, dropzone.y);
+            if (isMatching) {
+                const col = index % cols;
+                const row = Math.floor(index / cols);
+                dropzone.setPosition(
+                    offsetX + gridWidth + gridGap + (col * (BUTTONWIDTH + BUTTONPADDING)) + (BUTTONWIDTH / 2),
+                    topY + (row * (BUTTONHEIGHT + BUTTONPADDING)) + (BUTTONHEIGHT / 2)
+                );
+            } else {
+                dropzone.setPosition(1920 * 2, this.revealColumnY(index));
+            }
         });
+
+        // One text size for every tile on both sides - the smallest any of them needs, and never bigger
+        // than text on an image's panel, so text-only squares don't shout next to image tiles
+        const tiles = [...this.buttons.values(), ...(this.dropzones.values() as Iterable<any>)] as StyledButton[];
+        const labelled = tiles.filter((tile) => tile.hasLabel());
+        const textSize = Math.min(StyledButton.squareTextHeight(BUTTONHEIGHT), ...labelled.map((tile) => tile.getTextSize()));
+        labelled.forEach((tile) => tile.setTextSize(textSize));
+    }
+
+    // y of row `index` in the single column the reveal lines dropzones and answers up in
+    private revealColumnY(index: number): number {
+        return BUTTONPADDING / 2 + index * (BUTTONHEIGHT + BUTTONPADDING) + (BUTTONHEIGHT / 2);
     }
 
     public createRevealAnswerTimeline(): gsap.core.Timeline {
@@ -221,7 +217,8 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
 
         tl.addLabel('positionDropzones', '>+0.5');
         this.dropzones.forEach((dz, index) => {
-            tl.to(dz, { x: dropzoneTargetX, duration: 0.5, ease: "back.out" }, "positionDropzones");
+            // (Matching dropzones come from a grid, so they move in y too)
+            tl.to(dz, { x: dropzoneTargetX, y: this.revealColumnY(index), duration: 0.5, ease: "back.out" }, "positionDropzones");
         });
 
         // this.buttons.forEach((button, index) => {
@@ -232,9 +229,9 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
         // BIG loop:
         // Display a player avatar for the players who responded
         // For each player - move their avatar to the left of the dropzones (stacked leftwards)
-        // Then create new ImageButtons for each of their answers aligned with the dropzones
+        // Then create new tiles for each of their answers aligned with the dropzones
         let playerIndex = 0;
-        const playerAnswerButtons: ImageButton[][] = [];
+        const playerAnswerButtons: StyledButton[][] = [];
         for (const [sessionID, playerAnswer] of (Object.entries((this.questionData as any).responses || {}) as any)) {
 
             const player = this.scene.getPlayerBySessionID(sessionID);
@@ -255,7 +252,7 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
                     ease: "power2.inout"
                 });
 
-                // And now another loop through the responses creating new ImageButtons for the player answers and tweening these to the correct dropzones
+                // And now another loop through the responses creating new tiles for the player answers and tweening these to the correct dropzones
                 console.log('ImageOrderingQuestion::createRevealAnswerTimeline: Player responses:', this.questionData.responses);
                 const playerAnswerList = playerAnswer.answer;
                 console.log('Creating answer buttons for player', sessionID, 'with answers', playerAnswerList);
@@ -263,34 +260,13 @@ export default class ImageOrderingQuestion extends OrderingQuestion {
                 for (let answerIndex = playerAnswerList.length - 1; answerIndex >= 0; answerIndex--) {
                     const playerAnswer = playerAnswerList[answerIndex];
 
-                    // Resolve the image the same way createAnswerUI does (see there) - ordering
-                    // uses a flat items/itemImages pair indexed by original position; matching
-                    // uses leftItems/leftItemsShuffled objects that carry their image inline,
-                    // looked up here by matching text since this loop only has the answer string,
-                    // not a precomputed index.
-                    let url = '';
-                    if (this.questionData.type === 'ordering') {
-                        const originalIndex = this.questionData.items?.indexOf(playerAnswer) ?? -1;
-                        url = (originalIndex >= 0 && (this.questionData as any).itemImages) ? (this.questionData as any).itemImages[originalIndex] : '';
-                    } else {
-                        const q: any = this.questionData;
-                        const leftItems = q.leftItemsShuffled || q.leftItems || (q.pairsShuffled || q.pairs || []).map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-                        const match = (leftItems || []).find((li: any) => li && li.text === playerAnswer);
-                        url = match && match.image ? match.image : '';
-                    }
-
-                    // Protection against malformed JSON structs if itemImages happens to contain objects instead of strings
-                    if (url && typeof url === 'object') {
-                        url = (url as any).url || (url as any).src || (url as any).href || '';
-                    }
-                    if (typeof url !== 'string') {
-                        url = '';
-                    }
-
-                    const button = new ImageButton(this.scene, playerAnswer, url);
+                    // The answer holds the item's key - show the item's own text and image
+                    const answerItem = this.itemFromKey(playerAnswer);
+                    const button = new StyledButton(this.scene, { text: answerItem.text, image: answerItem.image, style: 'primary' });
                     const playerAnswerX = dropzoneTargetX - (BUTTONWIDTH + BUTTONPADDING) - playerIndex * (BUTTONWIDTH + BUTTONPADDING);
                     const playerAnswerY = BUTTONPADDING / 2 + answerIndex * (BUTTONHEIGHT + BUTTONPADDING) + (BUTTONHEIGHT / 2);
                     button.setButtonSize(BUTTONWIDTH, BUTTONHEIGHT);
+                    button.setTextSize(Math.min(button.getTextSize(), StyledButton.squareTextHeight(BUTTONHEIGHT)));
                     this.answerContainer.add(button).sendToBack(button); // Ensure these new buttons are behind the player avatars
                     console.log('Adding player answer button for', playerAnswer, 'at index', answerIndex, 'positioning to', playerAnswerX, playerAnswerY);
                     button.setPosition(playerAnswerX, playerAnswerY);

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { BaseScene } from 'src/BaseScene';
-import { NineSliceButton } from 'src/ui/NineSliceButton';
+import { StyledButton } from 'src/ui/StyledButton';
 
 /**
  * Base UI Container for Player Mobile phones during general Actions.
@@ -12,18 +12,18 @@ export default class BasePlayerAction extends Phaser.GameObjects.Container {
     protected actionCallback: Function | null = null;
     
     // Standard Footer Controls
-    protected submitButton: NineSliceButton;
-    protected resetButton: NineSliceButton;
+    protected submitButton: StyledButton;
+    protected resetButton: StyledButton;
 
     constructor(scene: BaseScene, x: number, y: number, actionData: any) {      
         super(scene, x, y);
         this.scene = scene;
         this.actionData = actionData;
 
-        this.submitButton = new NineSliceButton(this.scene, 'SUBMIT');
+        this.submitButton = new StyledButton(this.scene, { text: 'SUBMIT' });
         this.submitButton.setButtonSize(320, 80);
         this.submitButton.setVisible(false);
-        this.resetButton = new NineSliceButton(this.scene, 'RESET');
+        this.resetButton = new StyledButton(this.scene, { text: 'RESET' });
         this.resetButton.setButtonSize(320, 80);
         this.resetButton.setVisible(false);
 

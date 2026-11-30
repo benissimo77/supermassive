@@ -1,6 +1,6 @@
 import { BaseScene } from "src/BaseScene";
 import { PlayerBaseQuestion } from "./PlayerBaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 
 type Stroke = {
     points: Array<{ x: number; y: number; pressure?: number }>;
@@ -17,7 +17,7 @@ export default class PlayerDrawQuestion extends PlayerBaseQuestion {
     private drawingContainer: Phaser.GameObjects.Container;
     private background: Phaser.GameObjects.Rectangle;
     private canvas: Phaser.GameObjects.Graphics;
-    private submitButton: NineSliceButton;
+    private submitButton: StyledButton;
     private clearButton: Phaser.GameObjects.Rectangle;
     private drawingData: Stroke[] = [];
 
@@ -66,7 +66,7 @@ export default class PlayerDrawQuestion extends PlayerBaseQuestion {
         this.createControlPanel();
 
         // Add submit button at the bottom of the canvas
-        this.submitButton = new NineSliceButton(this.scene, 'Submit');
+        this.submitButton = new StyledButton(this.scene, { text: 'Submit' });
         this.submitButton.setButtonSize(200, this.scene.getY(80));
         this.answerContainer.add(this.submitButton);
 

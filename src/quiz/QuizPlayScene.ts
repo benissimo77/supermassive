@@ -78,6 +78,7 @@ export class QuizPlayScene extends BaseScene {
         this.load.image('simple-button', '/assets/img/simplebutton.png');
         this.load.image('simple-button-hover', '/assets/img/simplebutton-hover.png');
         this.load.image('dropzone', '/assets/img/dropzone.png');
+        this.load.image('dropzone-square', '/assets/img/dropzone-square.png');
         // this.load.image('answer-button', '/assets/quiz-button.png');
         // this.load.image('player-marker', '/assets/player-marker.png');
 

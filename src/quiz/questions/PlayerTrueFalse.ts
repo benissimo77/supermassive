@@ -1,11 +1,11 @@
 import { BaseScene } from "src/BaseScene";
 import { PlayerBaseQuestion } from "./PlayerBaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { TrueFalseQuestionData } from "./QuestionTypes";
 
 export default class PlayerTrueFalseQuestion extends PlayerBaseQuestion {
 
-    private buttons: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private buttons: Map<string, StyledButton> = new Map<string, StyledButton>();
 
     // Layout sizing tuning constants (see showAnswerContent), expressed directly against the
     // logical canvas (1920 wide, scene.getY(1080) tall).
@@ -28,7 +28,7 @@ export default class PlayerTrueFalseQuestion extends PlayerBaseQuestion {
 
         ['true', 'false'].forEach((option: string) => {
 
-            const newButton: NineSliceButton = new NineSliceButton(this.scene, option.toUpperCase());
+            const newButton: StyledButton = new StyledButton(this.scene, { text: option.toUpperCase() });
             this.buttons.set(option, newButton);
             this.answerContainer.add(newButton);
             this.makeInteractive();
@@ -60,10 +60,11 @@ export default class PlayerTrueFalseQuestion extends PlayerBaseQuestion {
 
         ['true', 'false'].forEach((option: string, index: number) => {
 
-            const newButton: NineSliceButton | undefined = this.buttons.get(option);
+            const newButton: StyledButton | undefined = this.buttons.get(option);
             if (!newButton) return;
 
-            newButton.setButtonSize(buttonWidth, buttonHeight);
+            // Double size in portrait - corners and border too (see StyledButtonOptions.lineScale)
+            newButton.setLineScale(isPortrait ? 2 : 1).setButtonSize(buttonWidth, buttonHeight);
             newButton.adjustTextSize(buttonHeight);
 
             if (isPortrait) {
@@ -87,10 +88,22 @@ export default class PlayerTrueFalseQuestion extends PlayerBaseQuestion {
             button.on('pointerup', () => {
                 this.makeNonInteractive();
                 this.submitAnswer(option);
-                this.highlightAnswer(option);
-                // 1s pause so the player can see their highlighted pick before it slides away
+                this.showChoice(option);
+                // 1s pause so the player can see their pick before it slides away
                 this.playSubmitAnimation(1.0);
             });
+        });
+    }
+
+    // The player's own pick stays in its selected look, the other fades (the green highlight is kept
+    // for the correct answer)
+    private showChoice(choice: string): void {
+        this.buttons.forEach((button, option) => {
+            if (option === choice) {
+                button.setSelected();
+            } else {
+                button.setAlpha(0.5);
+            }
         });
     }
 
@@ -99,16 +112,6 @@ export default class PlayerTrueFalseQuestion extends PlayerBaseQuestion {
             button.disableInteractive();
             button.removeAllListeners();
         });
-    }
-
-    protected highlightAnswer(correctAnswer: string): void {
-        for (const [option, button] of this.buttons) {
-            button.setAlpha(0.5);
-            if (option === correctAnswer) {
-                button.setAlpha(1);
-                button.setHighlight();
-            }
-        }
     }
 
 }

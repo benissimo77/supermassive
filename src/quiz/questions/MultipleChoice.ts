@@ -1,13 +1,13 @@
 import { gsap } from "gsap";
 import { BaseScene } from "src/BaseScene";
 import { BaseQuestion } from "./BaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { MultipleChoiceQuestionData } from "./QuestionTypes";
 import { PhaserPlayer } from "../PhaserPlayer";
 
 export default class MultipleChoiceQuestion extends BaseQuestion {
 
-    private buttons: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private buttons: Map<string, StyledButton> = new Map<string, StyledButton>();
     protected questionData: MultipleChoiceQuestionData;
 
     constructor(scene: BaseScene, questionData: MultipleChoiceQuestionData) {
@@ -27,7 +27,7 @@ export default class MultipleChoiceQuestion extends BaseQuestion {
 
         console.log('MultipleChoiceQuestion::createAnswerUI:', this.questionData);
         this.questionData.optionsShuffled.forEach((option: string) => {
-            const newButton: NineSliceButton = new NineSliceButton(this.scene, option);
+            const newButton: StyledButton = new StyledButton(this.scene, { text: option });
 
             this.buttons.set(option, newButton);
             this.answerContainer.add(newButton);
@@ -65,14 +65,17 @@ export default class MultipleChoiceQuestion extends BaseQuestion {
 
             console.log('MultipleChoiceQuestion::showAnswerContent:', option, x, y);
 
-            const newButton: NineSliceButton | undefined = this.buttons.get(option);
+            const newButton: StyledButton | undefined = this.buttons.get(option);
             if (newButton) {
                 newButton.setButtonSize(800 * scaleFactor, 120 * scaleFactor);
                 newButton.setPosition(x, this.scene.getY(y));
-                newButton.setTextSize(48 * scaleFactor);
             }
 
         });
+
+        // Each button fitted its own text (max two lines); give them all the smallest of those sizes,
+        // never above the standard 48
+        StyledButton.uniformTextSize(this.buttons.values(), 48 * scaleFactor);
 
         // DEBUG - add rectangle to originof the answer container
         //const debugRect = this.scene.add.rectangle(0, 0, 5, 5, 0xff0000, 0.5).setOrigin(0.5);

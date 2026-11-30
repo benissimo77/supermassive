@@ -2,7 +2,7 @@ import { BaseScene } from "src/BaseScene";
 import { BaseQuestion } from "src/quiz/questions/BaseQuestion";
 import { BaseQuestionData } from "src/quiz/questions/QuestionTypes";
 
-import OrderingQuestion from "src/quiz/questions/PlayerOrdering";
+import MatchingQuestion from "src/quiz/questions/PlayerMatching"; // handles ordering too
 import NumberQuestion from "src/quiz/questions/Number";
 
 export class QuestionFactory {
@@ -17,8 +17,8 @@ export class QuestionFactory {
         this.questionTypes = new Map<string, new (scene: BaseScene, data: any) => BaseQuestion>([
             ['number-closest', NumberQuestion],
             ['number-average', NumberQuestion],
-            ['ordering', OrderingQuestion],
-            ['matching', OrderingQuestion]
+            ['ordering', MatchingQuestion],
+            ['matching', MatchingQuestion]
         ]);
     }
 

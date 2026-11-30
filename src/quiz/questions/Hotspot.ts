@@ -1,7 +1,7 @@
 import { gsap } from "gsap";
 import { BaseScene } from "src/BaseScene";
 import { BaseQuestion } from "./BaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { HotspotQuestionData } from "./QuestionTypes";
 import { PhaserPlayer } from "../PhaserPlayer";
 
@@ -47,7 +47,7 @@ export default class HotspotQuestion extends BaseQuestion {
 	private answerImage: Phaser.GameObjects.Image;
 	private crosshair: Phaser.GameObjects.Image;
 	private crosshairPos: Coordinate | null = null;
-	private submitButton: NineSliceButton;
+	private submitButton: StyledButton;
 
 	constructor(scene: BaseScene, questionData: HotspotQuestionData) {
 		super(scene, questionData);
@@ -73,7 +73,7 @@ export default class HotspotQuestion extends BaseQuestion {
 			return;
 		}
 
-		this.submitButton = new NineSliceButton(this.scene, 'SUBMIT');
+		this.submitButton = new StyledButton(this.scene, { text: 'SUBMIT' });
 		this.answerContainer.add(this.submitButton);
 		this.submitButton.setVisible(false);
 

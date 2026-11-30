@@ -1099,7 +1099,12 @@ export class QuizHostScene extends BaseScene {
         
         // Universal Rule for 'show-answer': Players float *over* answers
         this.mainContainer.bringToTop(this.playerContainer);
-        this.currentQuestion.createRevealAnswerTimeline().play();
+        const reveal = this.currentQuestion.createRevealAnswerTimeline();
+        // Tell the server once the whole reveal has played (including any host-stepped pauses): players'
+        // results - and their win/lose sound - are held back until then so they don't spoil the reveal.
+        // Harmless if repeated (e.g. after a host refresh replays the reveal).
+        reveal.add(() => { this.socket.emit('host:response', { action: 'revealComplete' }); });
+        reveal.play();
     }
 
     private startTimer(duration: number): void {

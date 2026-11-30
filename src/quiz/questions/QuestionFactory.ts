@@ -12,9 +12,8 @@ import PlayerNumberQuestion from "./PlayerNumber";
 import PlayerTrueFalseQuestion from "./PlayerTrueFalse";
 import PlayerMultipleChoiceQuestion from "./PlayerMultipleChoice";
 import PlayerHotspotQuestion from "./PlayerHotspot";
-import PlayerOrderingQuestion from "./PlayerOrdering";
-import PlayerImageOrderingQuestion from "./PlayerImageOrdering";
-import PlayerImageMatchingQuestion from "./PlayerImageMatching";
+import PlayerMatchingQuestion from "./PlayerMatching";
+import { getMatchingItems } from "./matchingItems";
 import PlayerDrawQuestion from "./PlayerDraw";
 import NumberQuestion from "./Number";
 import HotspotQuestion from "./Hotspot";
@@ -61,12 +60,8 @@ export class QuestionFactory {
             if (type === 'ordering') {
                 hasImages = Array.isArray(q.itemImages) && q.itemImages.some((url: string) => url && String(url).trim().length > 0);
             } else {
-                // matching - check leftItemsShuffled / leftItems image fields, fallback to pairs/itemImages
-                let leftItems = q.leftItemsShuffled || q.leftItems;
-                if (!Array.isArray(leftItems) && Array.isArray(q.pairs)) {
-                    leftItems = q.pairs.map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-                }
-                hasImages = Array.isArray(leftItems) && leftItems.some((li: any) => li && li.image && String(li.image).trim().length > 0);
+                // matching - square image layout when either side has an image, else text towers
+                hasImages = getMatchingItems(q).square;
             }
             QuestionClass = hasImages ? ImageOrderingQuestion : OrderingQuestion;
         }
@@ -111,26 +106,9 @@ export class QuestionFactory {
         if (['number-exact', 'number-closest', 'number-average'].includes(type)) {
             return new PlayerNumberQuestion(this.scene, data as any);
         }
-        if (type === 'ordering') {
-            const hasImages = Array.isArray((data as any).itemImages) &&
-                (data as any).itemImages.some((url: string) => url && url.trim().length > 0);
-            if (hasImages) {
-                return new PlayerImageOrderingQuestion(this.scene, data as any);
-            }
-            return new PlayerOrderingQuestion(this.scene, data as any);
-        }
-        if (type === 'matching') {
-            // Prefer leftItemsShuffled/leftItems image fields for matching questions
-            const q: any = data;
-            let leftItems = q.leftItemsShuffled || q.leftItems;
-            if (!Array.isArray(leftItems) && Array.isArray(q.pairs)) {
-                leftItems = q.pairs.map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-            }
-            const hasLeftImages = Array.isArray(leftItems) && leftItems.some((li: any) => li && li.image && String(li.image).trim().length > 0);
-            if (hasLeftImages) {
-                return new PlayerImageMatchingQuestion(this.scene, data as any);
-            }
-            return new PlayerOrderingQuestion(this.scene, data as any);
+        if (type === 'ordering' || type === 'matching') {
+            // Drag-and-drop for both, text and/or image items, square and rectangular (see PlayerMatching)
+            return new PlayerMatchingQuestion(this.scene, data as any);
         }
 
         console.error(`QuestionFactory.createPlayerVersion: Question type not supported: ${type}`);

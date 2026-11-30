@@ -1,7 +1,7 @@
 import { gsap } from "gsap";
 import { BaseScene } from "src/BaseScene";
 import { PlayerBaseQuestion } from "./PlayerBaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { HotspotQuestionData } from "./QuestionTypes";
 import { ImageLoader } from "src/utils/ImageLoader";
 
@@ -31,7 +31,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	private answerImage: Phaser.GameObjects.Image;
 	private crosshair: Phaser.GameObjects.Image;
 	private crosshairPos: Coordinate | null = null;
-	private submitButton: NineSliceButton;
+	private submitButton: StyledButton;
 	private hitZone: Phaser.GameObjects.Zone;
 
 	// viewportContainer (ground rule 3's documented exception): the image/crosshair/hitZone live
@@ -44,12 +44,12 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 	private viewportContainer: Phaser.GameObjects.Container;
 
 	// Submit button: fixed physical size, pinned to the bottom-right corner - same treatment and
-	// same values as PlayerOrdering's submit button, so the one persistent "action" button players
+	// same values as PlayerMatching's submit button, so the one persistent "action" button players
 	// see across question types stays visually consistent. It isn't part of the content that
 	// should fill available space, so it must stay a constant, comfortable CSS-px tap-target size
 	// on every device rather than scaling proportionally with the canvas.
-	private readonly SUBMIT_WIDTH_PX = 120;
-	private readonly SUBMIT_HEIGHT_PX = 32;
+	private readonly SUBMIT_WIDTH_PX = 160;
+	private readonly SUBMIT_HEIGHT_PX = 48;
 	private readonly SUBMIT_MARGIN_PX = 12;
 
 	// Zoom/Pan state
@@ -114,7 +114,7 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 
 		// Submit button lives inside answerContainer (ground rule 3) - plain, not counter-scaled,
 		// since answerContainer itself never moves/scales here (that's viewportContainer's job).
-		this.submitButton = new NineSliceButton(this.scene, 'SUBMIT');
+		this.submitButton = new StyledButton(this.scene, { text: 'SUBMIT' });
 		this.answerContainer.add(this.submitButton);
 
 		this.answerImage = await this.createQuestionImage(this.questionData.image);
@@ -138,8 +138,8 @@ export default class PlayerHotspotQuestion extends PlayerBaseQuestion {
 		// fraction of the canvas on a wide window (e.g. a laptop as a solo/player screen) -
 		// physicalScale alone targets a constant CSS-px size regardless of canvas width, which
 		// looks right on a phone but too small on a wide one.
-		const submitW = Math.max(this.SUBMIT_WIDTH_PX * physicalScale, 200);
-		const submitH = Math.max(this.SUBMIT_HEIGHT_PX * physicalScale, 55);
+		const submitW = Math.max(this.SUBMIT_WIDTH_PX * physicalScale, 280);
+		const submitH = Math.max(this.SUBMIT_HEIGHT_PX * physicalScale, 84);
 		const submitMargin = Math.max(this.SUBMIT_MARGIN_PX * physicalScale, 16);
 		this.submitButton.setButtonSize(submitW, submitH);
 		this.submitButton.adjustTextSize(submitH);

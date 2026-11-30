@@ -1,13 +1,13 @@
 // NOTE: this is not finished yet - decided to wait before separating out the keyboard into its own class
 
-import { NineSliceButton } from "./NineSliceButton";
+import { StyledButton } from "./StyledButton";
 import { BaseScene } from "src/BaseScene";
 
 export class Keypad extends Phaser.GameObjects.Container {
 
     declare public scene: BaseScene;
     private answerText: Phaser.GameObjects.Text;
-    private keys: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private keys: Map<string, StyledButton> = new Map<string, StyledButton>();
 
     constructor(scene: BaseScene) {
         super(scene);
@@ -49,7 +49,7 @@ export class Keypad extends Phaser.GameObjects.Container {
 
         keyboardButtons.forEach((row, rowIndex) => {
             row.split('').forEach((char: string, charIndex: number) => {
-                const button: NineSliceButton = new NineSliceButton(this.scene, char);
+                const button: StyledButton = new StyledButton(this.scene, { text: char });
                 button.setButtonSize(buttonHeight, buttonHeight);
                 button.setPosition(-leftPadding + (rowIndex * keyPadding) + (charIndex * (buttonHeight + keyPadding)), topPadding + rowHeight * rowIndex);
                 this.keys.set(char, button);
@@ -58,7 +58,7 @@ export class Keypad extends Phaser.GameObjects.Container {
         });
 
         // Add a BACKSPACE button to the right of the top row of keys
-        const backspaceButton: NineSliceButton = new NineSliceButton(this.scene, 'DEL');
+        const backspaceButton: StyledButton = new StyledButton(this.scene, { text: 'DEL' });
         backspaceButton.setButtonSize(buttonHeight + 120, buttonHeight * 0.8);
         backspaceButton.setPosition(-leftPadding + (0 * keyPadding) + (3 * (buttonHeight + keyPadding)) + 75, topPadding + 0 * rowHeight);
         // backspaceButton.setInteractive({ useHandCuror: true });
@@ -72,7 +72,7 @@ export class Keypad extends Phaser.GameObjects.Container {
 
     public makeInteractive(): void {
 
-        this.keys.forEach((button: NineSliceButton, char: string) => {
+        this.keys.forEach((button: StyledButton, char: string) => {
             button.setInteractive({ useHandCuror: true });
             button.on('pointerup', () => {
                 if (char === '-') {
@@ -108,7 +108,7 @@ export class Keypad extends Phaser.GameObjects.Container {
     }
     public makeNonInteractive(): void {
 
-        this.keys.forEach((button: NineSliceButton, char: string) => {
+        this.keys.forEach((button: StyledButton, char: string) => {
             button.removeAllListeners();
             button.disableInteractive();
         });

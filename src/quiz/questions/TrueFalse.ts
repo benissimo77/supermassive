@@ -1,13 +1,13 @@
 import { gsap } from "gsap";
 import { BaseScene } from "src/BaseScene";
 import { BaseQuestion } from "./BaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { TrueFalseQuestionData } from "./QuestionTypes";
 import { PhaserPlayer } from "src/quiz/PhaserPlayer";
 
 export default class TrueFalseQuestion extends BaseQuestion {
 
-    private buttons: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
+    private buttons: Map<string, StyledButton> = new Map<string, StyledButton>();
 
     constructor(scene: BaseScene, questionData: TrueFalseQuestionData) {
         super(scene, questionData);
@@ -31,7 +31,7 @@ export default class TrueFalseQuestion extends BaseQuestion {
         // Create answer options
         ['true', 'false'].forEach((option: string) => {
 
-            const newButton: NineSliceButton = new NineSliceButton(this.scene, option.toUpperCase());
+            const newButton: StyledButton = new StyledButton(this.scene, { text: option.toUpperCase() });
             this.buttons.set(option, newButton);
             this.answerContainer.add(newButton);
 
@@ -69,14 +69,14 @@ export default class TrueFalseQuestion extends BaseQuestion {
             const y = paddingHeight + rowCount * buttonSpace + buttonSpace / 2;
             const x = isPortrait ? 0 : -480 + 960 * (index % numColumns);
 
-            const newButton: NineSliceButton | undefined = this.buttons.get(option);
+            const newButton: StyledButton | undefined = this.buttons.get(option);
             if (newButton) {
                 newButton.setButtonSize(800 * scaleFactor, 120 * scaleFactor);
                 newButton.setPosition(x, this.scene.getY(y));
-                newButton.setTextSize(48 * scaleFactor);
             }
 
         });
+        StyledButton.uniformTextSize(this.buttons.values(), 48 * scaleFactor);
     }
 
     // Host never makes buttons interactive (that's PlayerTrueFalseQuestion's job) - kept as a no-op

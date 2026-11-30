@@ -5,7 +5,7 @@ import { SocketDebugger } from 'src/utils/SocketDebugger';
 import { QuestionFactory } from './QuestionFactory';
 import { ThreePlayer } from './ThreePlayer';
 import { PlayerConfig, PhaserPlayerState } from '../quiz/PhaserPlayer';
-import { NineSliceButton } from "src/ui/NineSliceButton";
+import { StyledButton } from "src/ui/StyledButton";
 import { ThreeChip } from './ThreeChip';
 
 import ThreePlayerActionFactory from './actions/ThreePlayerActionFactory';
@@ -46,7 +46,7 @@ export class ThreePlayScene extends BaseScene {
     // UI elements
     private waitingText: Phaser.GameObjects.Text;
     private waitingPanel: Phaser.GameObjects.Container;
-    private testButtons: NineSliceButton[] = [];
+    private testButtons: StyledButton[] = [];
 
 
     // Additional containers specific to ThreePlayScene
@@ -104,6 +104,7 @@ export class ThreePlayScene extends BaseScene {
         this.load.image('simple-button', '/assets/img/simplebutton.png');
         this.load.image('simple-button-hover', '/assets/img/simplebutton-hover.png');
         this.load.image('dropzone', '/assets/img/dropzone.png');
+        this.load.image('dropzone-square', '/assets/img/dropzone-square.png');
 
         // Audio
         this.load.audio('button-click', '/assets/audio/quiz/fx/114187__edgardedition__thud17.wav');
@@ -162,7 +163,7 @@ export class ThreePlayScene extends BaseScene {
         ];
 
         labels.forEach((label, i) => {
-            const btn = new NineSliceButton(this, label);
+            const btn = new StyledButton(this, { text: label });
             btn.setPosition(positions[i].x, positions[i].y);
 
             // Apply the initial scale

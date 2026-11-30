@@ -1,18 +1,18 @@
 import { gsap } from "gsap";
 import { BaseScene } from "src/BaseScene";
 import { BaseQuestion } from "./BaseQuestion";
-import { NineSliceButton } from "src/ui/NineSliceButton";
 import { OrderMatchQuestionData } from "./QuestionTypes";
-import { SimpleButton } from "src/ui/SimpleButton";
+import { StyledButton } from "src/ui/StyledButton";
+import { getMatchingItems, itemKey } from "./matchingItems";
 
 /**
  * OrderingQuestion - Handles both 'ordering' and 'matching' question types for the Host Screen
  */
 export default class OrderingQuestion extends BaseQuestion {
 
-    protected buttons: Map<string, NineSliceButton> = new Map<string, NineSliceButton>();
-    protected dropzones: Map<number, Phaser.GameObjects.NineSlice> = new Map<number, Phaser.GameObjects.NineSlice>();
-    protected dropzoneLabels: Map<number, Phaser.GameObjects.Text> = new Map<number, Phaser.GameObjects.Text>();
+    protected buttons: Map<string, StyledButton> = new Map();
+    // 'dropzone' style buttons (dashed outline), carrying their own label
+    protected dropzones: Map<number, StyledButton> = new Map();
     protected items: string[] = [];
     protected labels: string[] = [];
 
@@ -45,25 +45,17 @@ export default class OrderingQuestion extends BaseQuestion {
                 this.labels[this.labels.length - 1] = (this.questionData as any).extra.endLabel || '';
             }
         } else {
-            // Matching question - prefer new leftItems/rightItems model (supports image+text), fall back to legacy pairs
-            const q: any = this.questionData;
-            let leftItems = q.leftItemsShuffled || q.leftItems;
-            let rightItems = q.rightItems;
-            if ((!Array.isArray(leftItems) || !Array.isArray(rightItems))) {
-                const pairs = q.pairsShuffled || q.pairs || [];
-                leftItems = pairs.map((p: any, i: number) => ({ text: p.left, image: (q.itemImages && q.itemImages[i]) || undefined }));
-                rightItems = pairs.map((p: any) => ({ text: p.right }));
-            }
-
-            this.items = (leftItems || []).map((li: any) => (li && li.text) ? li.text : '');
-            this.labels = (rightItems || []).map((ri: any) => (ri && ri.text) ? ri.text : '');
+            // Matching, text only (with any images QuestionFactory picks ImageOrderingQuestion instead)
+            const { left, right } = getMatchingItems(this.questionData);
+            this.items = left.map(itemKey);
+            this.labels = right.map((item) => item.text || '');
         }
 
         console.log('OrderingQuestion::createAnswerUI: Items:', this.items, 'Labels:', this.labels);
 
         // Create buttons (NO positioning yet)
         this.items.forEach((item: string, index: number) => {
-            const button = new NineSliceButton(this.scene, item);
+            const button = new StyledButton(this.scene, { text: item });
             button.setData('index', index);
             button.setData('item', item);
             button.setData('dropzone', null);
@@ -73,26 +65,11 @@ export default class OrderingQuestion extends BaseQuestion {
 
         // Create dropzones (NO positioning yet)
         this.labels.forEach((label: string, index: number) => {
-            const dropzone = this.scene.add.nineslice(
-                0, 0, // Position in showAnswerContent()
-                'dropzone',
-                undefined,
-                800, 120, // Logical size (fixed)
-                12, 12, 12, 12
-            )
-                .setOrigin(0.5)
-                .setTint(0x8080C0);
-
+            const dropzone = new StyledButton(this.scene, { text: label, style: 'dropzone' });
             dropzone.setData('dropped', '');
             dropzone.setData('index', index);
             this.dropzones.set(index, dropzone);
             this.answerContainer.add(dropzone);
-
-            // Create label text
-            const labelText = this.scene.add.text(0, 0, label, this.scene.labelConfig)
-                .setOrigin(0.5);
-            this.dropzoneLabels.set(index, labelText);
-            this.answerContainer.add(labelText);
         });
     }
 
@@ -135,10 +112,8 @@ export default class OrderingQuestion extends BaseQuestion {
             const x = -480;
             const y = paddingHeight + index * buttonSpace + buttonSpace / 2;
 
-            // button.setButtonSize(800, buttonHeight);
             button.setButtonSize(800 * scaleFactor, 120 * scaleFactor);
             button.setPosition(x, this.scene.getY(y));
-            button.setTextSize(48 * scaleFactor);
             button.setData('OriginX', x);
             button.setData('OriginY', this.scene.getY(y));
             button.setData('dropzone', null); // Reset dropzone data on display
@@ -149,21 +124,16 @@ export default class OrderingQuestion extends BaseQuestion {
             const x = 480;
             const y = paddingHeight + index * buttonSpace + buttonSpace / 2;
 
-            dropzone.setSize(800 * scaleFactor, 120 * scaleFactor);
+            dropzone.setButtonSize(800 * scaleFactor, 120 * scaleFactor);
             dropzone.setPosition(x, this.scene.getY(y));
-
-            // Position label (same as dropzone)
-            const label = this.dropzoneLabels.get(index);
-            if (label) {
-                label.setPosition(x, this.scene.getY(y));
-                // adjust the font size of the label to match dropzone size
-                label.setFontSize(46 * scaleFactor);
-            }
             // Since display is getting completely reset ensure dropzone is in init state
             dropzone.setData('dropped', '');
-            dropzone.setTint(0x8080C0);
-
+            dropzone.setHover(false);
         });
+
+        // One text size for items and dropzone labels: the smallest any needs (max two lines), never
+        // above the standard 48
+        StyledButton.uniformTextSize([...this.buttons.values(), ...this.dropzones.values()], 48 * scaleFactor);
     }
 
     /**
@@ -207,7 +177,6 @@ export default class OrderingQuestion extends BaseQuestion {
         console.log('OrderingQuestion::destroy');
         this.buttons.clear();
         this.dropzones.clear();
-        this.dropzoneLabels.clear();
         super.destroy();
     }
 

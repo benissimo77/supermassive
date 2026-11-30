@@ -1,9 +1,12 @@
 import { BaseScene } from "src/BaseScene";
 import { QuizHostScene } from "./QuizHostScene";
-import { PlayerConfig } from "src/play/DOMPlayer";
+import { PlayerConfig } from "src/quiz/PhaserPlayer";
 
 export class QuizAdminScene extends BaseScene {
     static readonly KEY = 'QuizAdminScene';
+
+    // Required by BaseScene - the admin view has no player avatars (it lists playerConfigs instead)
+    public players: Map<string, Phaser.GameObjects.Container> = new Map();
 
     // Design Constants for "Television Control Panel" aesthetic
     private readonly COLORS = {

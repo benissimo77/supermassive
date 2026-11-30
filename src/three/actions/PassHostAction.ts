@@ -84,7 +84,7 @@ export default class PassHostAction extends BaseHostAction {
 
         const data = { ...this.actionData, ...evaluateData };
 
-        const incomingPlayer:ThreePlayer = scene.players.get(data.toSID);
+        const incomingPlayer = scene.players.get(data.toSID);
         const passingPlayer  = scene.players.get(data.fromSID);
 
         // Start by tweening the activePlayer OFF - they are no longer in the battle
@@ -95,7 +95,7 @@ export default class PassHostAction extends BaseHostAction {
                 duration: 0.8,
                 ease: 'power2.in',
                 onComplete: () => {
-                    this.scene.reparentObject(passingPlayer, this.scene.playerContainer);
+                    scene.reparentObject(passingPlayer, scene.playerContainer);
                     passingPlayer.setHighlighted(false);
                     passingPlayer.setCardMode(false);
                     passingPlayer.setIconGridVisibility(false);
@@ -108,7 +108,7 @@ export default class PassHostAction extends BaseHostAction {
         // Incoming team is currently in battle slot 1 - check if we need to tween him to battle slot 0
         if (data.jokerResult?.battleTeams) {
             const incomingTeamIndex = data.jokerResult.battleTeams.findIndex((team: string[]) => team.includes(data.toSID));
-            if (incomingTeamIndex === 0) {
+            if (incomingTeamIndex === 0 && incomingPlayer) {
                 tl.to(incomingPlayer, {
                     x: SLOT_X,
                     y: SLOT_0_Y,
@@ -118,7 +118,7 @@ export default class PassHostAction extends BaseHostAction {
             }
 
             const originalTeamIndex = data.jokerResult.battleTeams.findIndex((team: string[]) => !team.includes(data.toSID));
-            const player:ThreePlayer = this.scene.getPlayerBySessionID(data.jokerResult.battleTeams[originalTeamIndex]);
+            const player = scene.players.get(data.jokerResult.battleTeams[originalTeamIndex]);
             if (player) {
                 player.setPosition(-BATTLESLOT_WIDTH, SLOT_0_Y + (originalTeamIndex * (BATTLESLOT_HEIGHT + 20)));
                 tl.to(player, {

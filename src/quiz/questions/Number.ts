@@ -373,7 +373,11 @@ export default class NumberQuestion extends BaseQuestion {
                 currentMax = this.questionData.answer;
                 currentSpacing = (xMax - xMin) / (playersAdded.length + 2);
             }
-            let finalAnswerX = -960 + gsap.utils.mapRange(currentMin, currentMax, xMin + currentSpacing, xMax - currentSpacing, this.questionData.answer);
+            // (Both were just set if undefined - the ?? only reassures TypeScript, which loses track of them
+            // because they're also assigned inside callbacks above)
+            const rangeMin = currentMin ?? this.questionData.answer;
+            const rangeMax = currentMax ?? this.questionData.answer;
+            let finalAnswerX = -960 + gsap.utils.mapRange(rangeMin, rangeMax, xMin + currentSpacing, xMax - currentSpacing, this.questionData.answer);
             console.log('NumberQuestion::createRevealAnswerTimeline: ', {currentMin, currentMax, xMin, xMax, currentSpacing, finalAnswerX});
             tl.add('PositionAnswerTick');
             tweenAllPlayersToPositions(tl);
@@ -395,7 +399,7 @@ export default class NumberQuestion extends BaseQuestion {
             });
 
             // We start by animating the players who DIDN'T score any points (if any) to get them out of the way
-            const nonScoringPlayers = Object.entries(this.questionData.responses)
+            const nonScoringPlayers = Object.entries(this.questionData.responses ?? {})
                 .filter(([sessionID, response]) => !response.score || response.score === 0);
             tl.add('RemoveNonScorers');
             nonScoringPlayers.forEach( ([sessionID, response], index) => {
@@ -423,7 +427,7 @@ export default class NumberQuestion extends BaseQuestion {
             // Now we want to animate the players who scored the points in this question
             // Sort the player responses by score from highest to lowest and then animate all those players whose score is > 0
             tl.add('HighlightScorers', '>+0.5');
-            const scoringPlayers = Object.entries(this.questionData.responses)
+            const scoringPlayers = Object.entries(this.questionData.responses ?? {})
                 .filter(([sessionID, response]) => response.score && response.score > 0)
                 .sort((a, b) => (a[1].score - b[1].score));
             scoringPlayers.forEach( ([sessionID, response], index) => {

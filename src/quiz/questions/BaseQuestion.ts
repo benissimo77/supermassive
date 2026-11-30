@@ -280,16 +280,17 @@ export abstract class BaseQuestion extends Phaser.GameObjects.Container {
         // not just interactive options, so reveal must never run against a delegate.
         if (this.scene.TYPE === 'host' && this.scene.isSolo && this.questionData.mode === 'ask') {
             this.delegateReady = false;
-            this.playerDelegate = new QuestionFactory(this.scene).createPlayerDelegate(this.questionData.type, this.questionData);
-            this.answerContainer.add(this.playerDelegate);
-            this.playerDelegate.onAnswer((answer: any) => {
+            const delegate: PlayerBaseQuestion = new QuestionFactory(this.scene).createPlayerDelegate(this.questionData.type, this.questionData);
+            this.playerDelegate = delegate;
+            this.answerContainer.add(delegate);
+            delegate.onAnswer((answer: any) => {
                 if (!this.delegateReady) {
                     console.warn('BaseQuestion:: answer submitted before server was ready to collect it - ignoring');
                     return;
                 }
                 this.submitAnswer(answer);
             });
-            await this.playerDelegate.initialize();
+            await delegate.initialize();
         } else {
             // All screen types create answer UI (implemented by subclasses)
             await this.createAnswerUI();
@@ -404,24 +405,6 @@ export abstract class BaseQuestion extends Phaser.GameObjects.Container {
         if (this.answerCallback) {
             this.answerCallback(answer);
         }
-    }
-
-    // Since so many question types will need some kind of a button then create a generic function to do this
-    protected createSimpleButton(text: string): Phaser.GameObjects.Container {
-        const buttonConfig = {
-            fontSize: 36,
-            fontFamily: '"Titan One", Arial',
-            color: '#ffffff'
-        }
-        const button = this.scene.add.container(0, 0);
-        const buttonBg = this.scene.add.rectangle(0, 0, 200, 60, 0x0066cc, 0.7).setOrigin(0.5);
-        const buttonText = this.scene.add.text(16, 0, text, buttonConfig).setOrigin(0.5);
-        button.add([buttonBg, buttonText]);
-        button.setInteractive({ useHandCursor: true });
-        button.on('pointerover', () => buttonBg.setFillStyle(0x00ff00));
-        button.on('pointerout', () => buttonBg.setFillStyle(0x0066cc));
-        this.add(button);
-        return button;
     }
 
     protected createQuestionText(): void {
@@ -607,8 +590,8 @@ export abstract class BaseQuestion extends Phaser.GameObjects.Container {
         const scaleRatio = Math.min(1, targetY / currentY);
 
         // 1. Uniformly shrink and shift upward all media/text elements
-        const elementsToShrink = [
-            { obj: this.questionText, skipTypes: [] }, 
+        const elementsToShrink: { obj: any; skipTypes: string[] }[] = [
+            { obj: this.questionText, skipTypes: [] },
             // Skip image for hotspot types as the image IS the result area
             { obj: this.questionImage, skipTypes: ['hotspot', 'point-it-out'] },
             { obj: this.questionVideo, skipTypes: [] },

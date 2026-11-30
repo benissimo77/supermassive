@@ -573,6 +573,9 @@ export class QuizHostScene extends BaseScene {
                 callback(deviceInfo);
             }
 
+            // Unknown question type - nothing to show (the factory has already logged it)
+            if (!this.currentQuestion) return;
+
             // Animate the arrival of the question - based on the direction we are currently moving
             // This might be better moved to its own function but for now leave it here...
             if (question.direction === 'forward') {
@@ -667,6 +670,7 @@ export class QuizHostScene extends BaseScene {
         this.registerSocketListener('server:showanswer', async (question) => {
             this.quizMap.updatePosition(this.currentRoundNumber, this.currentQuestionNumber, 'SHOW_ANSWER');
             await this.createQuestion(question);
+            if (!this.currentQuestion) return;
             // Make sure it's added to the scene, and to the question container (for depth management)
             this.add.existing(this.currentQuestion);
             this.questionContainer.add(this.currentQuestion);
@@ -1688,10 +1692,10 @@ export class QuizHostScene extends BaseScene {
             { x: x + width / 2, y: y },                       // Right
             { x: x + width / 4, y: y + depth / 2 },          // Front-Right
             { x: x - width / 4, y: y + depth / 2 }           // Front-Left
-        ];
+        ].map(p => new Phaser.Math.Vector2(p.x, p.y));
 
         // Vertices for the hexagonal bottom (simply top points + height)
-        const botPoints = topPoints.map(p => ({ x: p.x, y: p.y + height }));
+        const botPoints = topPoints.map(p => new Phaser.Math.Vector2(p.x, p.y + height));
 
         // 1. Draw individual vertical panels for proper shading
         // Left Panel (Lightest) - between p[0] and p[5]

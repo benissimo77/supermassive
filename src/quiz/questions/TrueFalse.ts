@@ -183,7 +183,7 @@ export default class TrueFalseQuestion extends BaseQuestion {
         // Add flashText to players who provided a response
         // Rely on the score field sent from server as this is our source of truth
         tl.addLabel('ShowScores', '>+0.5');
-        for (const [sessionID, playerAnswer] of Object.entries(this.questionData.responses)) {
+        for (const [sessionID, playerAnswer] of Object.entries(this.questionData.responses ?? {})) {
             const player: PhaserPlayer = this.scene.getPlayerBySessionID(String(sessionID)) as PhaserPlayer;
             if (player) {
                 if (playerAnswer.snoozed) {

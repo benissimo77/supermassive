@@ -21,7 +21,7 @@ export enum PhaserPlayerState {
 
 export class PhaserPlayer extends Phaser.GameObjects.Container {
 	public scene: BaseScene;
-	private playerConfig: PlayerConfig;
+	protected playerConfig: PlayerConfig;
 	private socketID: string;
 	private sessionID: string;
 	private userID: string | null;

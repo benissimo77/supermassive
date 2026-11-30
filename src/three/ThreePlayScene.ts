@@ -1,12 +1,9 @@
 import { BaseScene } from 'src/BaseScene';
-import { BaseQuestion } from 'src/quiz/questions/BaseQuestion';
-import { ThreeCard } from './ThreeCard';
 import { SocketDebugger } from 'src/utils/SocketDebugger';
-import { QuestionFactory } from './QuestionFactory';
+import { QuestionFactory, ThreeQuestion } from './QuestionFactory';
 import { ThreePlayer } from './ThreePlayer';
 import { PlayerConfig, PhaserPlayerState } from '../quiz/PhaserPlayer';
 import { StyledButton } from "src/ui/StyledButton";
-import { ThreeChip } from './ThreeChip';
 
 import ThreePlayerActionFactory from './actions/ThreePlayerActionFactory';
 import BasePlayerAction from './actions/BasePlayerAction';
@@ -33,7 +30,10 @@ enum BattleMode {
 
 export class ThreePlayScene extends BaseScene {
 
-    private currentQuestion: BaseQuestion | null = null;
+    // Required by BaseScene - the player screen shows no other players' avatars
+    public players: Map<string, Phaser.GameObjects.Container> = new Map();
+
+    private currentQuestion: ThreeQuestion | null = null;
     private currentQuestionNumber: number = -1;
     private questionFactory: QuestionFactory;
 
@@ -67,7 +67,7 @@ export class ThreePlayScene extends BaseScene {
 
         this.TYPE = 'play';
         this.questionFactory = new QuestionFactory(this);
-        this.actionFactory = new ThreePlayerActionFactory(this, this.socket);
+        this.actionFactory = new ThreePlayerActionFactory(this);
 
         // Text labels config object - can be overridden but this provides a base
         this.labelConfig = {
@@ -178,8 +178,6 @@ export class ThreePlayScene extends BaseScene {
         this.actionContainer = this.add.container(0, 0); // Fills bounds on player
         this.mainContainer.add([this.gridContainer, this.actionContainer]);
         this.gridContainer.setVisible(false);
-        // this.createGrid();
-        // this.createSelectionChips();
 
         // Socket listeners
         this.setupSocketListeners();
@@ -281,6 +279,9 @@ export class ThreePlayScene extends BaseScene {
             if (typeof callback === 'function') {
                 callback(deviceInfo);
             }
+
+            // Unknown question type - the factory already logged it
+            if (!this.currentQuestion) return;
 
             // Make sure it's added to the scene
             this.add.existing(this.currentQuestion);
@@ -431,7 +432,8 @@ export class ThreePlayScene extends BaseScene {
                             immediateAnswer = false;
                         }
                     } else if (data.scores) {
-                        if (data.scores[this.mySessionID] !== undefined && data.scores[this.mySessionID] > 0) {
+                        const myScore = this.mySessionID ? data.scores[this.mySessionID] : undefined;
+                        if (myScore !== undefined && myScore > 0) {
                             immediateAnswer = false;
                         }
                     }
@@ -540,37 +542,6 @@ export class ThreePlayScene extends BaseScene {
             }
         });
     }
-
-    private createGrid(): void {
-
-        // Clear old cards if they exist
-        this.cards.forEach(c => c.destroy());
-        this.cards = [];
-
-        for (let x = 0; x < this.GRID_SIZE; x++) {
-            for (let y = 0; y < this.GRID_SIZE; y++) {
-                const posX = (x - (this.GRID_SIZE - 1) / 2) * this.CARD_SIZE;
-                const posY = this.getY((y - (this.GRID_SIZE - 1) / 2) * this.CARD_SIZE);
-                const card: ThreeCard = new ThreeCard(this, posX, posY, 'card_back', x * this.GRID_SIZE + y);
-                card.on('card-clicked', (pos: number) => {
-                    console.log('Card clicked:', pos);
-                    this.cardClicked(pos);
-                });
-                this.gridContainer.add(card);
-                this.cards.push(card);
-            }
-        }
-    }
-
-    private createSelectionChips(): void {
-        // Create 3 chips in the top right corner to indicate selection order
-        for (let i = 0; i < 3; i++) {
-            const chip = new ThreeChip(this, 1920 - (i * 150 + 100), this.getY(100));
-            this.gridContainer.add(chip);
-            this.selectionChips.push(chip);
-        }
-    }
-
 
     animatePlayer(player: ThreePlayer): void {
 

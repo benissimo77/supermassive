@@ -140,7 +140,7 @@ export default class HotspotQuestion extends BaseQuestion {
 			// 1. Move ALL players to the top of the screen (y = 120), retaining their X positions
 			tl.addLabel('MoveAllUp', 0);
 			for (const [sessionID] of playerEntries) {
-				const player: PhaserPlayer = this.scene.getPlayerBySessionID(String(sessionID));
+				const player = this.scene.getPlayerBySessionID(String(sessionID)) as PhaserPlayer;
 				if (player) {
 					player.setY(this.scene.getY(120));
 				}
@@ -149,7 +149,7 @@ export default class HotspotQuestion extends BaseQuestion {
 			tl.addLabel('AnimatePlayers', '>+0.3'); // Start animating players after a brief pause
 			for (const [sessionID, playerAnswer] of playerEntries) {
 				const answer = playerAnswer.answer;
-				const player: PhaserPlayer = this.scene.getPlayerBySessionID(String(sessionID));
+				const player = this.scene.getPlayerBySessionID(String(sessionID)) as PhaserPlayer;
 
 				if (answer && answer.x !== undefined && answer.y !== undefined && player) {
 
@@ -247,7 +247,7 @@ export default class HotspotQuestion extends BaseQuestion {
 			// Rely on the score field sent from server as this is our source of truth
 			tl.addLabel('ShowScores', '>+0.5');
 			for (const [sessionID, playerAnswer] of Object.entries(this.questionData.responses)) {
-				const player: PhaserPlayer = this.scene.getPlayerBySessionID(String(sessionID));
+				const player = this.scene.getPlayerBySessionID(String(sessionID)) as PhaserPlayer;
 				if (player) {
 					if (playerAnswer.snoozed) {
 						tl.add(() => { player.flashText('Z', '#ff0000'); }, 'ShowScores');

@@ -270,7 +270,7 @@ export class QuizIntroScene extends Phaser.Scene {
         // Use external (screen-space) mask so brush strokes painted in world coords align correctly.
         // filters.internal would apply the mask in the object's own local framebuffer (pre-transform),
         // causing a scale mismatch when the parent container has effectiveScale != 1.
-        livingRoomBG.filters.external.addMask(maskGraphics);
+        livingRoomBG.filters?.external.addMask(maskGraphics);
         // livingRoomBG.setVisible(false);
 
         this.mainContainer.add(livingRoomBG);
@@ -783,7 +783,7 @@ export class QuizIntroScene extends Phaser.Scene {
         // The game object is rendered in world space (viewTransform='world' default),
         // so it aligns correctly with logoImage's world position.
         // external filter = screen/world space, matching maskImage's world transform.
-        logoImage.filters.external.addMask(maskImage);
+        logoImage.filters?.external.addMask(maskImage);
 
         // Now that the logo imaage has been masked by we can make it visible
         logoImage.setVisible(true);
@@ -827,7 +827,7 @@ export class QuizIntroScene extends Phaser.Scene {
         tl.add(() => {
 
             // Remove the mask (Phaser 4: clear the external filter list)
-            logoImage.filters.external.clear();
+            logoImage.filters?.external.clear();
             maskImage.destroy();
             this.doFinalZoom();
         }, ">+1");

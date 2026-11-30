@@ -15,7 +15,11 @@ import path from 'path';
 const PROD = process.env.BUILD === 'production';
 const OUT_DIR = PROD ? 'dist/modules' : 'public/modules';
 const DEV_FLAG = PROD ? 'false' : 'true';
-const minify = () => PROD ? [terser()] : [];
+// Production builds drop console.log/info/debug/dir calls (warn and error are kept). To inspect full logs in
+// production for a while, set KEEP_ALL_LOGS to true and rebuild.
+const KEEP_ALL_LOGS = false;
+const QUIET_CONSOLE = ['console.log', 'console.info', 'console.debug', 'console.dir'];
+const minify = () => PROD ? [terser({ compress: { pure_funcs: KEEP_ALL_LOGS ? [] : QUIET_CONSOLE } })] : [];
 
 // Transpile-only (no type-checking) TypeScript handling. Type errors are caught separately
 // via `tsc --noEmit`, which the build has never gated on anyway (noEmitOnError: false in

@@ -5,7 +5,6 @@ export class ThreePlayer extends PhaserPlayer {
     private iconContainer: Phaser.GameObjects.Container;
     private icons: Map<string, Phaser.GameObjects.Image[]> = new Map();
     private isIconGridVisible: boolean = false;
-    private playerConfig: PlayerConfig;
 
     private battleSlotBg: Phaser.GameObjects.NineSlice;
     private battleSlotHighlight: Phaser.GameObjects.NineSlice;
@@ -22,8 +21,6 @@ export class ThreePlayer extends PhaserPlayer {
 
     constructor(scene: BaseScene, playerConfig: PlayerConfig) {
         super(scene, playerConfig);
-
-        this.playerConfig = playerConfig;
 
         // Background / Card Mode graphics (placed completely behind the player)
         // Since player origin is centre-line of their name panel we need to adjust position of background

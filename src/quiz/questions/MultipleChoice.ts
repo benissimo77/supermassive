@@ -164,15 +164,16 @@ export default class MultipleChoiceQuestion extends BaseQuestion {
                 }
             });
         }
-        if (this.questionData.answer) {
+        const correctAnswer = this.questionData.answer;
+        if (correctAnswer) {
             tl.add(() => {
-                this.highlightAnswer(this.questionData.answer);
+                this.highlightAnswer(correctAnswer);
             }, '>+0.5');
 
             // Add flashText to players who provided a response
             // Rely on the score field sent from server as this is our source of truth
             tl.addLabel('ShowScores', '>+0.5');
-            for (const [sessionID, playerAnswer] of Object.entries(this.questionData.responses)) {
+            for (const [sessionID, playerAnswer] of Object.entries(this.questionData.responses ?? {})) {
                 const player: PhaserPlayer = this.scene.getPlayerBySessionID(String(sessionID)) as PhaserPlayer;
                 if (player) {
                     if (playerAnswer.snoozed) {

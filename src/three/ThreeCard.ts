@@ -3,12 +3,14 @@ import gsap from 'gsap';
 import { ThreeChip } from './ThreeChip';
 
 export class ThreeCard extends Phaser.GameObjects.Container {
-    
+
+    private static readonly SIZE = 160;
+
     private id: number;
     private flipped: boolean = false;
     private frontTexture: string;
     private backTexture: string;
-    private plane: Phaser.GameObjects.Plane;
+    private face: Phaser.GameObjects.Image;
     private selectionChip: ThreeChip;
     private selectionText: Phaser.GameObjects.Text;
     private selectionNumber: number = 0;
@@ -19,13 +21,11 @@ export class ThreeCard extends Phaser.GameObjects.Container {
         this.id = id;
         this.backTexture = backTexture;
 
-        // 1. Setup the 3D Plane child (Internal to the container)
-        // We initialize the plane with the back texture
-        // TODO - make plane size dynamic based on screen size - currently absolutely sized
-        this.plane = scene.add.plane(0, 0, backTexture);
-        this.plane.setDisplaySize(160, 160);
-        this.plane.scaleX = -this.plane.scaleX;
-        this.add(this.plane);
+        // 1. The card face, starting on the back texture. (This used to be a 3D Plane, which Phaser 4
+        // no longer has - the flip is now a 2D squash-and-swap, see flip().)
+        // TODO - make card size dynamic based on screen size - currently absolutely sized
+        this.face = scene.add.image(0, 0, backTexture).setDisplaySize(ThreeCard.SIZE, ThreeCard.SIZE);
+        this.add(this.face);
 
         // 2. Setup the Selection Badge (Container with circle and text)
         this.selectionChip = new ThreeChip(scene, 20, -20);
@@ -87,40 +87,25 @@ export class ThreeCard extends Phaser.GameObjects.Container {
     }
 
     /**
-     * Flips the card using GSAP on the internal Plane.
+     * Flips the card: the face squashes to nothing, swaps texture and opens back up (a 2D flip).
      * @param frontTexture The icon to flip to.
-     * @param showFront If true, shows the icon (180deg). If false, shows the back (0deg).
+     * @param showFront If true, shows the icon. If false, shows the back.
      * @param duration Duration of the flip animation in SECONDS (GSAP standard).
      * @returns A GSAP Timeline for the animation.
      */
     public flip(frontTexture: string, showFront: boolean, duration: number = 0.5): gsap.core.Timeline {
 
-        console.log('ThreeCard::flip called with:', { frontTexture, showFront, duration }, "rotateY:", this.plane.rotateY);
-
         // If a frontTexture is specified then use it, otherwise keep the current front texture
         if (frontTexture) this.frontTexture = frontTexture;
-        
+
         // Hide selection badge immediately when a flip starts
         this.selectionChip.setVisible(false);
 
-        // Normalize rotation to avoid infinite accumulation
-        // If we are at 360, reset to 0 immediately before starting
-        if (this.plane.rotateY >= 360) this.plane.rotateY = 0;
-
-        // Calculate target: 180 (front) or 0 (back)
-        let targetRotation = showFront ? 180 : 360;
-
-        // See if this fix solves the card performing a full flip issue...
-        if (this.plane.rotateY == 0 && targetRotation == 360) {
-            targetRotation = 0;
-        }
-
         // set flipped right away so that state is correct when used in master timeline
         this.flipped = showFront;
+        const targetTexture = showFront ? this.frontTexture : this.backTexture;
 
-        console.log('Card flipping from :', this.plane.rotateY, 'to', targetRotation, 'ending up flipped:', this.flipped);
-
-        // CRITICAL BUGFIX: GSAP master timeline won't correctly play a nested child timeline 
+        // CRITICAL BUGFIX: GSAP master timeline won't correctly play a nested child timeline
         // if the child timeline is explicitly instantiated with { paused: true } and then added to a parent.
         // The master timeline expects unpaused timeline objects because it manages the playhead!
         const tl = gsap.timeline();
@@ -139,30 +124,16 @@ export class ThreeCard extends Phaser.GameObjects.Container {
             ease: "quad.in"
         });
 
-        // 2. The Rotation (on the Plane child)
-        // With GSAP, proxying properties that might not have standard JS getters/setters 
-        // can sometimes require targeting an object holding the value. 
-        const proxy = { y: this.plane.rotateY };
+        // 2. The flip (on the face): already showing that side - no flip, just the pop above
+        if (this.face.texture.key === targetTexture) return tl;
 
-        tl.to(proxy, {
-            y: targetRotation,
-            duration: duration,
-            ease: "quad.inOut",
-            onUpdate: () => {
-                this.plane.rotateY = proxy.y;
-                // Plane component in Phaser uses rotateY/rotateX in degrees
-                const rotation = Math.abs(this.plane.rotateY % 360);
-                const isFrontHalf = rotation > 90 && rotation < 270;
-                
-                const targetTex = isFrontHalf ? this.frontTexture : this.backTexture;
-                
-                if (this.plane.texture.key !== targetTex) {
-                    this.plane.setTexture(targetTex);
-                    this.plane.setDisplaySize(160, 160);
-                    this.plane.scaleX = -this.plane.scaleX;
-                }
-            }
-        }, 0);
+        // Squash the width to nothing, swap the texture at the edge-on moment, then open back up.
+        // (A proxy is tweened because the texture swap resets the image's scale.)
+        const proxy = { width: 1 };
+        const applyWidth = () => { this.face.setDisplaySize(Math.max(1, ThreeCard.SIZE * proxy.width), ThreeCard.SIZE); };
+        tl.to(proxy, { width: 0, duration: duration / 2, ease: "quad.in", onUpdate: applyWidth }, 0);
+        tl.call(() => { this.face.setTexture(targetTexture); applyWidth(); }, [], duration / 2);
+        tl.to(proxy, { width: 1, duration: duration / 2, ease: "quad.out", onUpdate: applyWidth }, duration / 2);
 
         return tl;
     }

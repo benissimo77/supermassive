@@ -137,10 +137,10 @@ export abstract class BaseScene extends Phaser.Scene {
         this.initPingTest();
 
         // Log all image loads and their texture keys to help debug image issues
-        this.load.on('filecomplete-image', (key) => {
+        this.load.on('filecomplete-image', (key: string) => {
             const tex = this.textures.get(key);
             if (tex && tex.source && tex.source[0]) {
-                console.log('Image Loaded:', key, tex.source[0].url);
+                console.log('Image Loaded:', key, (tex.source[0] as any).url);
             }
         });
 
@@ -471,35 +471,22 @@ export abstract class BaseScene extends Phaser.Scene {
             'gameover'
         ];
         pointerEvents.forEach(eventName => {
-            this.input.on(eventName, (...args) => {
+            this.input.on(eventName, (...args: any[]) => {
                 this.socket?.emit('consolelog', `[Pointer Event] ${eventName}, ${args}`);
             });
         });
 
         // Multi-touch events
-        this.input.on('pointer1down', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer1down, ${args}`);
-        });
-        this.input.on('pointer2down', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer2down, ${args}`);
-        });
-        this.input.on('pointer3down', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer3down, ${args}`);
-        });
-        this.input.on('pointer1up', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer1up, ${args}`);
-        });
-        this.input.on('pointer2up', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer2up, ${args}`);
-        });
-        this.input.on('pointer3up', (...args) => {
-            this.socket?.emit('consolelog', `[Pointer Event] pointer3up, ${args}`);
+        ['pointer1down', 'pointer2down', 'pointer3down', 'pointer1up', 'pointer2up', 'pointer3up'].forEach(eventName => {
+            this.input.on(eventName, (...args: any[]) => {
+                this.socket?.emit('consolelog', `[Pointer Event] ${eventName}, ${args}`);
+            });
         });
 
         // Keyboard events
         const kb = this.input.keyboard;
         ['keydown', 'keyup'].forEach(eventName => {
-            kb.on(eventName, (event) => {
+            kb?.on(eventName, (event: KeyboardEvent) => {
                 this.socket?.emit('consolelog', `[Keyboard Event] ${eventName}, ${event.key}, ${event}`);
             });
         });
@@ -709,14 +696,16 @@ export abstract class BaseScene extends Phaser.Scene {
     }
     private async requestOrientationLock(): Promise<void> {
 
-        if (!screen.orientation || !screen.orientation.lock) {
+        // lock() isn't in TypeScript's DOM types (it's not supported everywhere) - hence the cast
+        const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+        if (!orientation || !orientation.lock) {
             console.log('Screen Orientation API not supported');
             this.socket.emit('consolelog', 'Screen Orientation API not supported');
             return;
         }
 
         try {
-            await screen.orientation.lock('portrait');
+            await orientation.lock('portrait');
             console.log('✅ Orientation locked to portrait');
             this.socket.emit('consolelog', 'Orientation locked: portrait');
         } catch (err: any) {

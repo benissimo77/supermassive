@@ -18,6 +18,7 @@ export interface BaseQuestionData {
     extra?: { startLabel: string; endLabel: string };
     pairs?: { left: string; right: string }[];
     playerHands?: Record<string, number[]>;
+    results?: Record<string, any>;  // draw questions: submitted drawings by sessionID
     grid?: (string | null)[];
 }
 
@@ -60,7 +61,7 @@ export interface OrderingQuestionData extends BaseQuestionData {
 
 // COMBINED ORDERING/MATCHING SINCE QUESTION CLASS HANDLES BOTH
 export type OrderMatchQuestionData =
-    | MatchingQuestionData
+    | MatchingQuestionDataV2
     | OrderingQuestionData;
 
 
@@ -112,7 +113,7 @@ export interface PointItOutResultData {
 export type QuestionData =
     | TrueFalseQuestionData
     | MultipleChoiceQuestionData
-    | MatchingQuestionData
+    | MatchingQuestionDataV2
     | HotspotQuestionData
     | PointItOutQuestionData;
     

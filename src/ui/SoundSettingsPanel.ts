@@ -117,7 +117,7 @@ export class SoundSettingsPanel extends Phaser.GameObjects.Container {
             const valueText = this.scene.add.text(0, 0, Math.round(currentVolume * 100) + '%', bodyTextConfig);
 
             // Add event for slider value change
-            slider.on('valuechange', (value) => {
+            slider.on('valuechange', (value: number) => {
                 // Update AudioManager
                 soundManager.setVolume(category.key, value);
 

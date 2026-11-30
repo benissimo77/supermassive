@@ -206,7 +206,8 @@ export class ThreeHostScene extends BaseScene {
             console.log('ThreeHostScene:: host:ready ack received:', readyResponse);
             if (readyResponse && readyResponse.success && readyResponse.roomID) {
                 this.roomID = readyResponse.roomID;
-                this.lobbyHUD.showInstructionPanel(this.roomID);
+                // (This passed roomID, which isn't a panel state - so the panel was removed and not redrawn)
+                this.lobbyHUD.showInstructionPanel();
 
                 // Initialize Lobby displays with the rich game configuration object returned inside the handshake fallback response
                 this.changeState(ThreeState.LOBBY, readyResponse);
@@ -590,9 +591,9 @@ export class ThreeHostScene extends BaseScene {
         // Loop through players either placing them into their correct battleSlot or hiding them
         this.players.forEach((p, sessionID) => {
             console.log('ThreeHostScene:: TEAM_BATTLE - placing player:', p.getSessionID(), sessionID);
-            if (this.battleTeams.get(sessionID) !== undefined) {
+            const newSlotIndex = this.battleTeams.get(sessionID);
+            if (newSlotIndex !== undefined) {
 
-                const newSlotIndex = this.battleTeams.get(sessionID);
                 // Fall back to existing slot mapping when data.battleTeams is not provided (e.g. post-joker reset)
                 // We don't need to do this now since we always copy data.battleTeams to this.battleTeams before this loop so we can always refer to this.battleTeams
                 console.log('ThreeHostScene:: TEAM_BATTLE - player slot mapping:', sessionID, 'newSlotIndex:', newSlotIndex);
@@ -696,15 +697,16 @@ export class ThreeHostScene extends BaseScene {
         this.questionContainer.removeAll(true);
 
         // Create the appropriate question renderer based on type
-        this.currentQuestion = this.questionFactory.create(question.type, question);
-        await this.currentQuestion.initialize();
+        const newQuestion = this.questionFactory.create(question.type, question);
+        this.currentQuestion = newQuestion;
+        await newQuestion.initialize();
 
         // Display host layout
-        this.currentQuestion.renderHost();
+        newQuestion.renderHost();
 
         // Add to our question container
-        this.add.existing(this.currentQuestion);
-        this.questionContainer.add(this.currentQuestion);
+        this.add.existing(newQuestion);
+        this.questionContainer.add(newQuestion);
 
     }
 

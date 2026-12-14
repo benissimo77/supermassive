@@ -334,8 +334,9 @@ export abstract class BaseQuestion extends Phaser.GameObjects.Container {
             const videoSlotCenter = videoSlotTop + (videoHeight / 2);
 
             if (this.questionYouTubePlayer) {
+                // YouTube iframe is positioned by its top-centre (not centre like Phaser objects)
                 this.questionYouTubePlayer.setSize(videoHeight);
-                this.questionYouTubePlayer.setPosition(960, this.scene.getY(videoSlotCenter));
+                this.questionYouTubePlayer.setPosition(960, this.scene.getY(videoSlotTop));
             }
             if (this.questionVideo) {
                 this.configureVideoSize(this.questionVideo, videoHeight);

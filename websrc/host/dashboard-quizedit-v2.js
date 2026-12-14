@@ -396,6 +396,7 @@ function readQuestionFromUI(qEl) {
 		text: qEl.querySelector('[data-field="question-text"]').value,
 		image: qEl.querySelector('[data-field="question-image"]').getAttribute('src'),
 		audio: qEl.querySelector('[data-field="question-audio"]').value,
+		video: qEl.querySelector('[data-field="question-video"]').value,
 		searchQuery: qEl.querySelector('.ai-search-query')?.textContent.replace('Search: ', '') || '',
 		reasoning: qEl.querySelector('.ai-reasoning')?.textContent || '',
 		// Initialize defaults for optional fields
@@ -514,6 +515,7 @@ function writeQuestionToUI(qEl, data) {
 	qEl.querySelector('.question-owner').value = data.ownerID || "";
 	qEl.querySelector('[data-field="question-text"]').value = data.text || "";
 	qEl.querySelector('[data-field="question-audio"]').value = data.audio || "";
+	qEl.querySelector('[data-field="question-video"]').value = data.video || "";
 
 	if (data.image) setImageSelectorSrc(qEl, data.image);
 	updateHeaderWithTitle({ target: qEl.querySelector('[data-field="question-text"]') });

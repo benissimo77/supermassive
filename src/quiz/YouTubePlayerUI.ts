@@ -83,7 +83,8 @@ export class YouTubePlayerUI {
                 // With above calculations duplicated we can calculate player left and top
                 const playerC: number = x * canvasW / 1920;
                 const playerLeft: number = playerC - playerW / 2;
-                const playerTop: number = y * canvasH / 1080;
+                // y is a world coordinate (already scaled via getY) so use the camera zoom (width-based), same as x
+                const playerTop: number = y * canvasW / 1920;
                 console.log('YouTubePlayerUI::setPosition:', this.scene.TYPE, { x, y, playerLeft, playerTop });
                 iframe.style.left = `${playerLeft}px`;
                 iframe.style.top = `${playerTop}px`;

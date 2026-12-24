@@ -14,6 +14,7 @@ public/modules/*.min.js.map
 cookies.txt
 .claude/settings.local.json
 .cache/
+public/assets/audio/quiz/NOTES.txt
 
 # Media assets - images, audio, video
 src/assets/

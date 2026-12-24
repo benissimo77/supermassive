@@ -9,6 +9,12 @@ server/scripts/seedMe.mjs
 public/modules/*.min.js
 public/modules/*.min.js.map
 
+# Secrets and local-only files
+*.pem
+cookies.txt
+.claude/settings.local.json
+.cache/
+
 # Media assets - images, audio, video
 src/assets/
 *.png

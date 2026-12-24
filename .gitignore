@@ -17,6 +17,9 @@ cookies.txt
 public/assets/audio/quiz/NOTES.txt
 reports/
 research_notes/
+quizdata/
+public/music-circle/
+public/music-circle-basic.zip
 
 # Media assets - images, audio, video
 src/assets/

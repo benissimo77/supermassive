@@ -1,0 +1,41 @@
+<html lang="en">
+
+<head>
+
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+
+    <title>Videoswipe - Daily Quiz</title>
+
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#051C55">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <link rel="apple-touch-icon" href="/img/w3logo.png">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Titan+One&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/play.css">
+
+</head>
+
+<body>
+    <div class="entry-container">
+        <div class="card">
+            <h1 class="title">Daily Quiz</h1>
+
+            <!-- Minimal placeholder for this pass - real content (comparison vs. everyone,
+                 personal trend, sign-up CTA) is a follow-up pass. daily-stats.js fills in
+                 #play-cta from GET /daily/status, the only dynamic piece this page has. -->
+            <p>You're recognised.</p>
+            <div id="play-cta"></div>
+        </div>
+    </div>
+
+    <script type="module" src="/modules/daily-stats.min.js"></script>
+
+</body>
+
+</html>
